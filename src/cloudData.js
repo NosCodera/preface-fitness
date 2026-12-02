@@ -248,9 +248,9 @@ function mapMember(row) {
 
 
 
-    dob: row.dob || '',
-
-    birthday: row.dob || '',
+    // Public self-registration writes to D1's date_of_birth column; legacy records may use dob.
+  dob: row.dob || row.date_of_birth || '',
+  birthday: row.dob || row.date_of_birth || '',
 
     gender: row.gender || '',
 
