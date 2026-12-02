@@ -22,6 +22,7 @@ const TABLE_MAP = {
  app_settings:{columns:['id','gym_id','setting_key','setting_value','created_at','updated_at'],json:{setting_value:'setting_value_json'}}
 };
 const JSON_COLUMNS = new Set(['metadata_json','pt_pricing_json','photos_json','assigned_member_ids_json','exercises_json','meals_json','setting_value_json']);
+function redactMemberAadhaar(notes){ const marker='<!--PREFACE_MEMBER_META:'; const value=String(notes||''); const index=value.lastIndexOf(marker); if(index<0)return value; const end=value.indexOf('-->',index); if(end<0)return value; try{const meta=JSON.parse(value.slice(index+marker.length,end)||'{}'); if(meta.gstinAadhaar){const digits=String(meta.gstinAadhaar).replace(/\D/g,'');meta.gstinAadhaar=digits.length===12?`XXXX-XXXX-${digits.slice(-4)}`:'Hidden';} return value.slice(0,index)+marker+JSON.stringify(meta)+value.slice(end);}catch{return value;} }
 function decodeRow(table,row){ const spec=TABLE_MAP[table]; const out={...row};
  for(const col of JSON_COLUMNS){if(col in out){const key=Object.entries(spec.json||{}).find(([,db])=>db===col)?.[0]||Object.entries(spec.encode||{}).find(([,db])=>db===col)?.[0];if(key){try{out[key]=JSON.parse(out[col]||'null')}catch{out[key]=out[col]};if(key!==col)delete out[col];}}}
  return out; }
@@ -113,16 +114,17 @@ export default {
     const paid=0;
     const bodyMeasurements=b.bodyMeasurements&&typeof b.bodyMeasurements==='object'?b.bodyMeasurements:{};
     const medical=String(b.medicalConditions||'').trim().slice(0,2000);
-    const aadhaarDigits=String(b.aadhaarNumber||'').replace(/\D/g,''); const maskedAadhaar=aadhaarDigits.length===12?`XXXX-XXXX-${aadhaarDigits.slice(-4)}`:null;
-    const metadata={bodyMeasurements,medicalConditions:medical, ...(maskedAadhaar?{aadhaarNumberMasked:maskedAadhaar}:{})};
-    const memberMeta={medicalConditions:medical?[medical]:[],medicalOther:'',surgeryDetails:'',additionalMedicalNotes:'',referralOther:'',chest:String(bodyMeasurements.chest||''),shoulder:'',biceps:String(bodyMeasurements.arms||''),forearms:'',waist:String(bodyMeasurements.waist||''),hips:String(bodyMeasurements.hips||''),thighs:String(bodyMeasurements.thighs||''),calves:'',neck:'',gstinAadhaar:maskedAadhaar||'',billingState:'',billingStateCode:'',memberInvoiceNumber:''};
+    const aadhaarDigits=String(b.aadhaarNumber||'').replace(/\D/g,''); if(aadhaarDigits && aadhaarDigits.length!==12) return response({error:'Aadhaar number must contain exactly 12 digits.'},400,headers); const storedAadhaar=aadhaarDigits||'';
+    const email=String(b.email||'').trim().toLowerCase().slice(0,254); if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response({error:'Enter a valid email address.'},400,headers);
+    const metadata={bodyMeasurements,medicalConditions:medical};
+    const memberMeta={medicalConditions:medical?[medical]:[],medicalOther:'',surgeryDetails:'',additionalMedicalNotes:'',referralOther:'',chest:String(bodyMeasurements.chest||''),shoulder:'',biceps:String(bodyMeasurements.arms||''),forearms:'',waist:String(bodyMeasurements.waist||''),hips:String(bodyMeasurements.hips||''),thighs:String(bodyMeasurements.thighs||''),calves:'',neck:'',gstinAadhaar:storedAadhaar,billingState:'',billingStateCode:'',memberInvoiceNumber:''};
     const memberNotes=`<!--PREFACE_MEMBER_META:${JSON.stringify(memberMeta)}-->`;
     const memberFormatRow=await env.DB.prepare("SELECT setting_value_json FROM app_settings WHERE gym_id=? AND setting_key='memberIdFormat'").bind(gymId).first(); let memberFormat={prefix:'PF',numberLength:4};try{memberFormat={...memberFormat,...JSON.parse(memberFormatRow?.setting_value_json||'{}')}}catch{}
     const existingCodes=await env.DB.prepare("SELECT member_code FROM members WHERE gym_id=? AND member_code LIKE ?").bind(gymId,`${String(memberFormat.prefix||'PF')}-%`).all(); let maxCode=0; for(const r of existingCodes.results||[]){const m=String(r.member_code||'').match(/(\d+)$/);if(m)maxCode=Math.max(maxCode,Number(m[1]));}
     const memberCode=`${String(memberFormat.prefix||'PF')}-${String(maxCode+1).padStart(Math.min(8,Math.max(1,Number(memberFormat.numberLength)||4)),'0')}`;
     let attendanceNumber=attendanceInput; if(!attendanceNumber){const maxRow=await env.DB.prepare("SELECT MAX(CAST(attendance_number AS INTEGER)) AS n FROM members WHERE gym_id=? AND attendance_number GLOB '[0-9]*'").bind(gymId).first();attendanceNumber=String(Number(maxRow?.n||0)+1);}
-    const columns=['id','gym_id','member_code','attendance_number','name','phone','date_of_birth','gender','address','diet_preference','plan_name','membership_plan_id','start_date','expiry_date','status','visits','amount','paid','due','metadata_json','notes','created_at','updated_at','height','weight'];
-    const vals=[id,gymId,memberCode,attendanceNumber,name,phone,String(b.dob||'').slice(0,10)||null,String(b.gender||'').slice(0,30)||null,String(b.address||'').slice(0,500)||null,String(b.dietPreference||'').slice(0,40)||null,plan?.name||planName||null,plan?.id||null,today,expiry,'Active',0,Number(plan?.price||0),paid,Math.max(0,Number(plan?.price||0)-paid),JSON.stringify(metadata),memberNotes,new Date().toISOString(),new Date().toISOString(),String(b.height||'').slice(0,20)||null,String(b.weight||'').slice(0,20)||null];
+    const columns=['id','gym_id','member_code','attendance_number','name','phone','email','date_of_birth','gender','address','diet_preference','plan_name','membership_plan_id','start_date','expiry_date','status','visits','amount','paid','due','metadata_json','notes','created_at','updated_at','height','weight'];
+    const vals=[id,gymId,memberCode,attendanceNumber,name,phone,email||null,String(b.dob||'').slice(0,10)||null,String(b.gender||'').slice(0,30)||null,String(b.address||'').slice(0,500)||null,String(b.dietPreference||'').slice(0,40)||null,plan?.name||planName||null,plan?.id||null,today,expiry,'Active',0,Number(plan?.price||0),paid,Math.max(0,Number(plan?.price||0)-paid),JSON.stringify(metadata),memberNotes,new Date().toISOString(),new Date().toISOString(),String(b.height||'').slice(0,20)||null,String(b.weight||'').slice(0,20)||null];
     await env.DB.prepare(`INSERT INTO members(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).bind(...vals).run();
     if(pin) {const bcrypt=await import('bcryptjs');const hash=await bcrypt.hash(pin,10);await env.DB.prepare('INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)').bind(id,gymId,hash).run();}
     await env.DB.prepare("INSERT INTO change_events(gym_id,table_name,record_id,operation) VALUES(?,?,?,'upsert')").bind(gymId,'members',id).run();
@@ -343,7 +345,7 @@ export default {
     const user=await auth(req,env); if(!user) return response({error:'Unauthorized'},401,headers);
     const table=match[1], id=match[2], spec=TABLE_MAP[table]; if(!spec) return response({error:'Unknown table'},404,headers);
     if(req.method==='GET'){
-     if(id){const row=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=? AND gym_id=?`).bind(id,user.gym_id).first();return row?response({data:decodeRow(table,row)},200,headers):response({error:'Record not found'},404,headers);}
+     if(id){const row=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=? AND gym_id=?`).bind(id,user.gym_id).first();if(!row)return response({error:'Record not found'},404,headers);if(table==='members' && !['owner','admin'].includes(user.role)) row.notes=redactMemberAadhaar(row.notes);return response({data:decodeRow(table,row)},200,headers);}
      const limit=Math.min(table==='members'?10:500,Math.max(1,Number(url.searchParams.get('limit')||100)));
      const after=Math.max(0,Number(url.searchParams.get('after')||0));
      // Stable ordering is essential when the client requests subsequent pages.
@@ -359,13 +361,14 @@ export default {
       `SELECT * FROM ${table} WHERE gym_id=? ORDER BY ${orderBy} LIMIT ? OFFSET ?`
      ).bind(user.gym_id,limit,after).all();
      const resultRows=rows.results||[];
+     if(table==='members' && !['owner','admin'].includes(user.role)) for(const row of resultRows) row.notes=redactMemberAadhaar(row.notes);
      return response({data:resultRows.map(r=>decodeRow(table,r))},200,headers);
     }
     if(!canWrite(user,table)) return response({error:'Permission denied'},403,headers);
     if(req.method==='POST'||req.method==='PUT'||req.method==='PATCH'){
      const body=await req.json();const rows=Array.isArray(body)?body:[body];if(rows.length>100)return response({error:'Maximum 100 records per batch'},413,headers);
      const stmts=[],ids=[];
-     for(const row of rows){const rid=String(row.id||uid());const encoded=encodeRow(table,{...row,id:rid,gym_id:user.gym_id});encoded.id=rid;encoded.gym_id=user.gym_id;
+     for(const row of rows){const rid=String(row.id||uid());const safeRow={...row};if(table==='members' && !['owner','admin'].includes(user.role) && row.id){const existing=await env.DB.prepare('SELECT notes FROM members WHERE id=? AND gym_id=?').bind(rid,user.gym_id).first();if(existing?.notes){const marker='<!--PREFACE_MEMBER_META:';const oldNotes=String(existing.notes);const oldAt=oldNotes.lastIndexOf(marker);const newNotes=String(safeRow.notes||'');const newAt=newNotes.lastIndexOf(marker);if(oldAt>=0){try{const oldMeta=JSON.parse(oldNotes.slice(oldAt+marker.length).split('-->')[0]||'{}');let nextMeta={};if(newAt>=0)nextMeta=JSON.parse(newNotes.slice(newAt+marker.length).split('-->')[0]||'{}');if(oldMeta.gstinAadhaar)nextMeta.gstinAadhaar=oldMeta.gstinAadhaar;const clean=newAt>=0?newNotes.slice(0,newAt).trim():newNotes.trim();safeRow.notes=`${clean}${clean?'\n\n':''}${marker}${JSON.stringify({...nextMeta})}-->`; }catch{safeRow.notes=existing.notes;}}}}const encoded=encodeRow(table,{...safeRow,id:rid,gym_id:user.gym_id});encoded.id=rid;encoded.gym_id=user.gym_id;
       // D1's members.created_at is nullable and has no default. Ensure new member
       // records always receive a timestamp, including writes from older clients.
       if((table==='members' || table==='payments') && !encoded.created_at) encoded.created_at=new Date().toISOString();
