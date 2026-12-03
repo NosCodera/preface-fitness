@@ -4,31 +4,32 @@ import { backendClient } from './backend';
 
 const TABLES = {
 
-  membershipPlans: 'membership_plans',
+  membershipPlans: 'membership_plans',
 
-  members: 'members',
+  members: 'members',
 
-  payments: 'payments',
+  payments: 'payments',
 
-  attendance: 'attendance',
+  attendance: 'attendance',
 
-  leads: 'leads',
+  leads: 'leads',
 
-  trainers: 'trainers',
+  trainers: 'trainers',
 
-  ptSessions: 'pt_sessions',
+  ptSessions: 'pt_sessions',
 
-  progressRecords: 'progress_records',
+  progressRecords: 'progress_records',
 
-  workoutPlans: 'workout_plans',
+  workoutPlans: 'workout_plans',
 
-  dietPlans: 'diet_plans',
+  dietPlans: 'diet_plans',
 
-  communicationLogs: 'communication_logs',
+  communicationLogs: 'communication_logs',
 
-  feedbacks: 'feedbacks',
+  feedbacks: 'feedbacks',
+  expenses: 'expense_records',
 
-  appSettings: 'app_settings',
+  appSettings: 'app_settings',
 
 };
 
@@ -36,7 +37,7 @@ const TABLES = {
 
 function throwIfError(error, context) {
 
-  if (error) throw new Error(`${context}: ${error.message}`);
+  if (error) throw new Error(`${context}: ${error.message}`);
 
 }
 
@@ -44,29 +45,29 @@ function throwIfError(error, context) {
 
 async function getAuthenticatedUser() {
 
-  const {
+  const {
 
-    data: { user },
+    data: { user },
 
-    error,
+    error,
 
-  } = await backendClient.auth.getUser();
-
-
-
-  throwIfError(error, 'Unable to read Cloudflare user');
+  } = await backendClient.auth.getUser();
 
 
 
-  if (!user) {
-
-    throw new Error('No authenticated Cloudflare user');
-
-  }
+  throwIfError(error, 'Unable to read Cloudflare user');
 
 
 
-  return user;
+  if (!user) {
+
+    throw new Error('No authenticated Cloudflare user');
+
+  }
+
+
+
+  return user;
 
 }
 
@@ -74,7 +75,7 @@ async function getAuthenticatedUser() {
 
 export async function getCurrentUser() {
 
-  return getAuthenticatedUser();
+  return getAuthenticatedUser();
 
 }
 
@@ -82,69 +83,69 @@ export async function getCurrentUser() {
 
 export async function getCurrentGym() {
 
-  const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser();
 
 
 
-  const {
+  const {
 
-    data: membership,
+    data: membership,
 
-    error: membershipError,
+    error: membershipError,
 
-  } = await backendClient
+  } = await backendClient
 
-    .from('gym_users')
+    .from('gym_users')
 
-    .select('id, gym_id, role')
+    .select('id, gym_id, role')
 
-    .eq('id', user.id)
+    .eq('id', user.id)
 
-    .limit(1)
+    .limit(1)
 
-    .maybeSingle();
-
-
-
-  throwIfError(membershipError, 'Unable to read gym membership');
+    .maybeSingle();
 
 
 
-  if (!membership) {
-
-    throw new Error(
-
-      'Authenticated user is not assigned to a Preface Fitness gym'
-
-    );
-
-  }
+  throwIfError(membershipError, 'Unable to read gym membership');
 
 
 
-  const {
+  if (!membership) {
 
-    data: gym,
+    throw new Error(
 
-    error: gymError,
+      'Authenticated user is not assigned to a Preface Fitness gym'
 
-  } = await backendClient
+    );
 
-    .from('gyms')
-
-    .select('*')
-
-    .eq('id', membership.gym_id)
-
-    .single();
+  }
 
 
 
-  throwIfError(gymError, 'Unable to read gym');
+  const {
+
+    data: gym,
+
+    error: gymError,
+
+  } = await backendClient
+
+    .from('gyms')
+
+    .select('*')
+
+    .eq('id', membership.gym_id)
+
+    .single();
 
 
 
-  return gym;
+  throwIfError(gymError, 'Unable to read gym');
+
+
+
+  return gym;
 
 }
 
@@ -152,9 +153,9 @@ export async function getCurrentGym() {
 
 async function getGymId() {
 
-  const gym = await getCurrentGym();
+  const gym = await getCurrentGym();
 
-  return gym.id;
+  return gym.id;
 
 }
 
@@ -162,29 +163,29 @@ async function getGymId() {
 
 async function selectTable(tableName, gymId) {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient
+  } = await backendClient
 
-    .from(tableName)
+    .from(tableName)
 
-    .select('*')
+    .select('*')
 
-    .eq('gym_id', gymId)
+    .eq('gym_id', gymId)
 
-    .order('created_at', { ascending: false });
-
-
-
-  throwIfError(error, `Unable to load ${tableName}`);
+    .order('created_at', { ascending: false });
 
 
 
-  return data || [];
+  throwIfError(error, `Unable to load ${tableName}`);
+
+
+
+  return data || [];
 
 }
 
@@ -192,39 +193,39 @@ async function selectTable(tableName, gymId) {
 
 const memberByCloudId = (members, id) =>
 
-  members.find((m) => m.cloudId === id);
+  members.find((m) => m.cloudId === id);
 
 
 
 const memberByUiId = (members, id) =>
 
-  members.find((m) => m.id === id);
+  members.find((m) => m.id === id);
 
 
 
 const trainerByCloudId = (trainers, id) =>
 
-  trainers.find((t) => t.cloudId === id);
+  trainers.find((t) => t.cloudId === id);
 
 
 
 function mapMembershipPlan(row) {
 
-  return {
+  return {
 
-    id: row.id,
+    id: row.id,
 
-    cloudId: row.id,
+    cloudId: row.id,
 
-    name: row.name || '',
+    name: row.name || '',
 
-    months: Number(row.months || 0),
+    months: Number(row.months || 0),
 
-    price: Number(row.price || 0),
+    price: Number(row.price || 0),
 
-    description: row.description || '',
+    description: row.description || '',
 
-  };
+  };
 
 }
 
@@ -232,138 +233,138 @@ function mapMembershipPlan(row) {
 
 function mapMember(row) {
 
-  return {
+  return {
 
-    id: row.member_code || row.id,
+    id: row.member_code || row.id,
 
-    cloudId: row.id,
+    cloudId: row.id,
 
 
 
-    name: row.name || '',
+    name: row.name || '',
 
-    phone: row.phone || '',
+    phone: row.phone || '',
 
-    email: row.email || row.metadata?.email || '',
+    email: row.email || row.metadata?.email || '',
 
 
 
-    // Public self-registration writes to D1's date_of_birth column; legacy records may use dob.
-  dob: row.dob || row.date_of_birth || '',
-  birthday: row.dob || row.date_of_birth || '',
+    // Public self-registration writes to D1's date_of_birth column; legacy records may use dob.
+  dob: row.dob || row.date_of_birth || '',
+  birthday: row.dob || row.date_of_birth || '',
 
-    gender: row.gender || '',
+    gender: row.gender || '',
 
-    address: row.address || '',
+    address: row.address || '',
 
-    emergencyContact: row.emergency_contact || '',
+    emergencyContact: row.emergency_contact || '',
 
 
 
-    plan: row.plan_name || '',
+    plan: row.plan_name || '',
 
-    start: row.start_date || '',
+    start: row.start_date || '',
 
-    expiry: row.expiry_date || '',
+    expiry: row.expiry_date || '',
 
-    status: row.status || 'Active',
+    status: row.status || 'Active',
 
 
 
-    visits: Number(row.visits || 0),
+    visits: Number(row.visits || 0),
 
 
 
-    due: Number(
+    due: Number(
 
-      row.due_amount ??
+      row.due_amount ??
 
-      row.due ??
+      row.due ??
 
-      0
+      0
 
-    ),
+    ),
 
 
 
-    amount: Number(
+    amount: Number(
 
-      row.membership_amount ??
+      row.membership_amount ??
 
-      row.amount ??
+      row.amount ??
 
-      0
+      0
 
-    ),
+    ),
 
 
 
-    paid: Number(
+    paid: Number(
 
-      row.paid_amount ??
+      row.paid_amount ??
 
-      row.paid ??
+      row.paid ??
 
-      0
+      0
 
-    ),
+    ),
 
 
 
-    height: row.height || '',
+    height: row.height || '',
 
-    weight: row.weight || '',
+    weight: row.weight || '',
 
-    currentWeight: row.weight || '',
+    currentWeight: row.weight || '',
 
-    bodyFat: row.body_fat || '',
+    bodyFat: row.body_fat || '',
 
-    trainer: row.trainer_name || '',
+    trainer: row.trainer_name || '',
 
 
 
-    referral: row.referral_source || '',
+    referral: row.referral_source || '',
 
-    notes: row.notes || '',
+    notes: row.notes || '',
 
-    // Support both current and legacy D1 member photo columns.
-    photo: row.photo || row.photo_url || row.metadata?.photo || row.metadata?.photoUrl || '',
+    // Support both current and legacy D1 member photo columns.
+    photo: row.photo || row.photo_url || row.metadata?.photo || row.metadata?.photoUrl || '',
 
-    dietPreference: row.diet_preference || '',
+    dietPreference: row.diet_preference || '',
 
-    attendanceNumber: row.attendance_number || '',
+    attendanceNumber: row.attendance_number || '',
 
 
 
-    referralPoints: Number(
+    referralPoints: Number(
 
-      row.referral_points || 0
+      row.referral_points || 0
 
-    ),
+    ),
 
 
 
-    referredBy:
+    referredBy:
 
-      row.referred_by_member_code ||
+      row.referred_by_member_code ||
 
-      row.referred_by_member_id ||
+      row.referred_by_member_id ||
 
-      '',
+      '',
 
 
 
-    referredClients: Number(
+    referredClients: Number(
 
-      row.referred_clients || 0
+      row.referred_clients || 0
 
-    ),
+    ),
 
 
 
-    createdAt: row.created_at || '',
+    createdAt: row.created_at || '',
 
-  };
+  };
 
 }
 
@@ -371,51 +372,51 @@ function mapMember(row) {
 
 function mapLead(row) {
 
-  return {
+  return {
 
-    id: row.legacy_id || row.id,
+    id: row.legacy_id || row.id,
 
-    cloudId: row.id,
-
-
-
-    name: row.name || '',
-
-    phone: row.phone || '',
-
-    email: row.email || '',
+    cloudId: row.id,
 
 
 
-    source: row.source || '',
+    name: row.name || '',
 
-    stage: row.stage || 'New',
+    phone: row.phone || '',
 
-
-
-    followUp: row.follow_up_date || '',
-
-    interestedPlan: row.interested_plan || '',
+    email: row.email || '',
 
 
 
-    notes: row.notes || '',
+    source: row.source || '',
 
-    lastContact: row.last_contact || '',
-
-
-
-    convertedMemberId:
-
-      row.converted_member_code || '',
+    stage: row.stage || 'New',
 
 
 
-    convertedAt:
+    followUp: row.follow_up_date || '',
 
-      row.converted_at || '',
+    interestedPlan: row.interested_plan || '',
 
-  };
+
+
+    notes: row.notes || '',
+
+    lastContact: row.last_contact || '',
+
+
+
+    convertedMemberId:
+
+      row.converted_member_code || '',
+
+
+
+    convertedAt:
+
+      row.converted_at || '',
+
+  };
 
 }
 
@@ -423,109 +424,109 @@ function mapLead(row) {
 
 function mapPayment(row, members) {
 
-  const member = memberByCloudId(
+  const member = memberByCloudId(
 
-    members,
+    members,
 
-    row.member_id
+    row.member_id
 
-  );
+  );
 
 
 
-  return {
+  return {
 
-    id: row.legacy_id || row.id,
+    id: row.legacy_id || row.id,
 
-    cloudId: row.id,
+    cloudId: row.id,
 
 
 
-    memberId: member?.id || '',
+    memberId: member?.id || '',
 
-    member: member?.name || '',
+    member: member?.name || '',
 
 
 
-    amount: Number(row.amount || 0),
+    amount: Number(row.amount || 0),
 
 
 
-    type:
+    type:
 
-      row.payment_type ||
+      row.payment_type ||
 
-      'Membership',
+      'Membership',
 
 
 
-    mode: row.payment_mode || '',
+    mode: row.payment_mode || '',
 
-    date: row.payment_date || '',
+    date: row.payment_date || '',
 
-    notes: row.notes || '',
+    notes: row.notes || '',
 
 
 
-    invoiceNumber:
+    invoiceNumber:
 
-      row.invoice_number || '',
+      row.invoice_number || '',
 
 
 
-    gstApplicable:
+    gstApplicable:
 
-      Boolean(row.gst_applicable),
+      Boolean(row.gst_applicable),
 
 
 
-    gstRate:
+    gstRate:
 
-      Number(row.gst_rate || 0),
+      Number(row.gst_rate || 0),
 
 
 
-    taxableAmount:
+    taxableAmount:
 
-      Number(row.taxable_amount || 0),
+      Number(row.taxable_amount || 0),
 
 
 
-    cgstAmount:
+    cgstAmount:
 
-      Number(row.cgst_amount || 0),
+      Number(row.cgst_amount || 0),
 
 
 
-    sgstAmount:
+    sgstAmount:
 
-      Number(row.sgst_amount || 0),
+      Number(row.sgst_amount || 0),
 
 
 
-    invoiceAmount:
+    invoiceAmount:
 
-      Number(row.invoice_amount || 0),
+      Number(row.invoice_amount || 0),
 
 
 
-    paidAmountAtInvoice:
+    paidAmountAtInvoice:
 
-      Number(row.paid_amount_at_invoice || 0),
+      Number(row.paid_amount_at_invoice || 0),
 
 
 
-    balanceAtInvoice:
+    balanceAtInvoice:
 
-      Number(row.balance_at_invoice || 0),
+      Number(row.balance_at_invoice || 0),
 
 
 
-    description:
+    description:
 
-      row.description || '',
+      row.description || '',
 
-  };
+  };
 
 }
 
@@ -533,65 +534,65 @@ function mapPayment(row, members) {
 
 function mapAttendance(row, members) {
 
-  const member = memberByCloudId(
+  const member = memberByCloudId(
 
-    members,
+    members,
 
-    row.member_id
+    row.member_id
 
-  );
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+  );
 
 
 
-    memberId: member?.id || '',
+  return {
 
-    member: member?.name || '',
+    id: row.legacy_id || row.id,
 
-
-
-    date:
-
-      row.attendance_date || '',
+    cloudId: row.id,
 
 
 
-    time:
+    memberId: member?.id || '',
 
-      row.check_in_time || '',
-
-
-
-    latitude:
-
-      row.latitude ?? null,
+    member: member?.name || '',
 
 
 
-    longitude:
+    date:
 
-      row.longitude ?? null,
-
-
-
-    distance:
-
-      row.distance_meters ?? null,
+      row.attendance_date || '',
 
 
 
-    source:
+    time:
 
-      row.source || 'Manual',
+      row.check_in_time || '',
 
-  };
+
+
+    latitude:
+
+      row.latitude ?? null,
+
+
+
+    longitude:
+
+      row.longitude ?? null,
+
+
+
+    distance:
+
+      row.distance_meters ?? null,
+
+
+
+    source:
+
+      row.source || 'Manual',
+
+  };
 
 }
 
@@ -633,103 +634,103 @@ function mapPTSession(row, members, trainers) {
 
 function mapProgressRecord(row, members) {
 
-  const member = memberByCloudId(
+  const member = memberByCloudId(
 
-    members,
+    members,
 
-    row.member_id
+    row.member_id
 
-  );
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+  );
 
 
 
-    memberId:
+  return {
 
-      member?.id || '',
+    id: row.legacy_id || row.id,
 
-
-
-    date:
-
-      row.record_date || '',
+    cloudId: row.id,
 
 
 
-    weight:
+    memberId:
 
-      row.weight ?? '',
-
-
-
-    bodyFat:
-
-      row.body_fat ?? '',
+      member?.id || '',
 
 
 
-    chest:
+    date:
 
-      row.chest ?? '',
-
-
-
-    waist:
-
-      row.waist ?? '',
+      row.record_date || '',
 
 
 
-    hips:
+    weight:
 
-      row.hips ?? '',
-
-
-
-    arms:
-
-      row.arms ?? '',
+      row.weight ?? '',
 
 
 
-    thighs:
+    bodyFat:
 
-      row.thighs ?? '',
-
-
-
-    neck:
-
-      row.neck ?? '',
+      row.body_fat ?? '',
 
 
 
-    notes:
+    chest:
 
-      row.notes || '',
+      row.chest ?? '',
 
 
 
-    photos:
+    waist:
 
-      row.photos || {
+      row.waist ?? '',
 
-        front: '',
 
-        side: '',
 
-        back: '',
+    hips:
 
-      },
+      row.hips ?? '',
 
-  };
+
+
+    arms:
+
+      row.arms ?? '',
+
+
+
+    thighs:
+
+      row.thighs ?? '',
+
+
+
+    neck:
+
+      row.neck ?? '',
+
+
+
+    notes:
+
+      row.notes || '',
+
+
+
+    photos:
+
+      row.photos || {
+
+        front: '',
+
+        side: '',
+
+        back: '',
+
+      },
+
+  };
 
 }
 
@@ -737,93 +738,93 @@ function mapProgressRecord(row, members) {
 
 function mapWorkoutPlan(row, members) {
 
-  const ids = Array.isArray(
+  const ids = Array.isArray(
 
-    row.assigned_member_ids
+    row.assigned_member_ids
 
-  )
+  )
 
-    ? row.assigned_member_ids
+    ? row.assigned_member_ids
 
-    : [];
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+    : [];
 
 
 
-    name:
+  return {
 
-      row.name || '',
+    id: row.legacy_id || row.id,
 
-
-
-    goal:
-
-      row.goal || '',
+    cloudId: row.id,
 
 
 
-    level:
+    name:
 
-      row.level || '',
-
-
-
-    durationWeeks:
-
-      Number(row.duration_weeks || 0),
+      row.name || '',
 
 
 
-    trainer:
+    goal:
 
-      row.trainer_name || '',
-
-
-
-    notes:
-
-      row.notes || '',
+      row.goal || '',
 
 
 
-    assignedMemberIds:
+    level:
 
-      ids
-
-        .map((x) =>
-
-          memberByCloudId(
-
-            members,
-
-            x
-
-          )?.id
-
-        )
-
-        .filter(Boolean),
+      row.level || '',
 
 
 
-    exercises:
+    durationWeeks:
 
-      row.exercises || [],
+      Number(row.duration_weeks || 0),
 
 
 
-    createdAt:
+    trainer:
 
-      row.created_at || '',
+      row.trainer_name || '',
 
-  };
+
+
+    notes:
+
+      row.notes || '',
+
+
+
+    assignedMemberIds:
+
+      ids
+
+        .map((x) =>
+
+          memberByCloudId(
+
+            members,
+
+            x
+
+          )?.id
+
+        )
+
+        .filter(Boolean),
+
+
+
+    exercises:
+
+      row.exercises || [],
+
+
+
+    createdAt:
+
+      row.created_at || '',
+
+  };
 
 }
 
@@ -831,99 +832,99 @@ function mapWorkoutPlan(row, members) {
 
 function mapDietPlan(row, members) {
 
-  const ids = Array.isArray(
+  const ids = Array.isArray(
 
-    row.assigned_member_ids
+    row.assigned_member_ids
 
-  )
+  )
 
-    ? row.assigned_member_ids
+    ? row.assigned_member_ids
 
-    : [];
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+    : [];
 
 
 
-    name:
+  return {
 
-      row.name || '',
+    id: row.legacy_id || row.id,
 
-
-
-    goal:
-
-      row.goal || '',
+    cloudId: row.id,
 
 
 
-    calories:
+    name:
 
-      Number(row.calories || 0),
-
-
-
-    protein:
-
-      Number(row.protein || 0),
+      row.name || '',
 
 
 
-    durationWeeks:
+    goal:
 
-      Number(row.duration_weeks || 0),
-
-
-
-    coach:
-
-      row.coach || '',
+      row.goal || '',
 
 
 
-    notes:
+    calories:
 
-      row.notes || '',
-
-
-
-    assignedMemberIds:
-
-      ids
-
-        .map((x) =>
-
-          memberByCloudId(
-
-            members,
-
-            x
-
-          )?.id
-
-        )
-
-        .filter(Boolean),
+      Number(row.calories || 0),
 
 
 
-    meals:
+    protein:
 
-      row.meals || [],
+      Number(row.protein || 0),
 
 
 
-    createdAt:
+    durationWeeks:
 
-      row.created_at || '',
+      Number(row.duration_weeks || 0),
 
-  };
+
+
+    coach:
+
+      row.coach || '',
+
+
+
+    notes:
+
+      row.notes || '',
+
+
+
+    assignedMemberIds:
+
+      ids
+
+        .map((x) =>
+
+          memberByCloudId(
+
+            members,
+
+            x
+
+          )?.id
+
+        )
+
+        .filter(Boolean),
+
+
+
+    meals:
+
+      row.meals || [],
+
+
+
+    createdAt:
+
+      row.created_at || '',
+
+  };
 
 }
 
@@ -931,95 +932,95 @@ function mapDietPlan(row, members) {
 
 function mapCommunicationLog(row, members) {
 
-  const member = memberByCloudId(
+  const member = memberByCloudId(
 
-    members,
+    members,
 
-    row.member_id
+    row.member_id
 
-  );
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+  );
 
 
 
-    memberId:
+  return {
 
-      member?.id || '',
+    id: row.legacy_id || row.id,
 
-
-
-    member:
-
-      member?.name || '',
+    cloudId: row.id,
 
 
 
-    channel:
+    memberId:
 
-      row.channel || '',
-
-
-
-    direction:
-
-      row.direction || '',
+      member?.id || '',
 
 
 
-    template:
+    member:
 
-      row.template || '',
-
-
-
-    subject:
-
-      row.subject || '',
+      member?.name || '',
 
 
 
-    message:
+    channel:
 
-      row.message || '',
-
-
-
-    status:
-
-      row.status || '',
+      row.channel || '',
 
 
 
-    date:
+    direction:
 
-      row.communication_date ||
-
-      row.sent_at ||
-
-      '',
+      row.direction || '',
 
 
 
-    time:
+    template:
 
-      row.communication_time ||
-
-      '',
+      row.template || '',
 
 
 
-    createdAt:
+    subject:
 
-      row.created_at || '',
+      row.subject || '',
 
-  };
+
+
+    message:
+
+      row.message || '',
+
+
+
+    status:
+
+      row.status || '',
+
+
+
+    date:
+
+      row.communication_date ||
+
+      row.sent_at ||
+
+      '',
+
+
+
+    time:
+
+      row.communication_time ||
+
+      '',
+
+
+
+    createdAt:
+
+      row.created_at || '',
+
+  };
 
 }
 
@@ -1027,95 +1028,95 @@ function mapCommunicationLog(row, members) {
 
 function mapFeedback(row, members) {
 
-  const member = memberByCloudId(
+  const member = memberByCloudId(
 
-    members,
+    members,
 
-    row.member_id
+    row.member_id
 
-  );
-
-
-
-  return {
-
-    id: row.legacy_id || row.id,
-
-    cloudId: row.id,
+  );
 
 
 
-    memberId:
+  return {
 
-      member?.id || '',
+    id: row.legacy_id || row.id,
 
-
-
-    memberName:
-
-      row.member_name ||
-
-      member?.name ||
-
-      '',
+    cloudId: row.id,
 
 
 
-    category:
+    memberId:
 
-      row.category ||
-
-      'General',
+      member?.id || '',
 
 
 
-    priority:
+    memberName:
 
-      row.priority ||
+      row.member_name ||
 
-      'medium',
+      member?.name ||
 
-
-
-    feedback:
-
-      row.feedback ||
-
-      '',
+      '',
 
 
 
-    status:
+    category:
 
-      row.status ||
+      row.category ||
 
-      'Open',
-
-
-
-    date:
-
-      row.feedback_date ||
-
-      '',
+      'General',
 
 
 
-    notes:
+    priority:
 
-      row.notes ||
+      row.priority ||
 
-      '',
+      'medium',
 
 
 
-    createdAt:
+    feedback:
 
-      row.created_at ||
+      row.feedback ||
 
-      '',
+      '',
 
-  };
+
+
+    status:
+
+      row.status ||
+
+      'Open',
+
+
+
+    date:
+
+      row.feedback_date ||
+
+      '',
+
+
+
+    notes:
+
+      row.notes ||
+
+      '',
+
+
+
+    createdAt:
+
+      row.created_at ||
+
+      '',
+
+  };
 
 }
 
@@ -1123,41 +1124,41 @@ function mapFeedback(row, members) {
 
 function parseSetting(value) {
 
-  if (
+  if (
 
-    value === null ||
+    value === null ||
 
-    value === undefined
+    value === undefined
 
-  ) {
+  ) {
 
-    return value;
+    return value;
 
-  }
-
-
-
-  if (
-
-    typeof value !== 'string'
-
-  ) {
-
-    return value;
-
-  }
+  }
 
 
 
-  try {
+  if (
 
-    return JSON.parse(value);
+    typeof value !== 'string'
 
-  } catch {
+  ) {
 
-    return value;
+    return value;
 
-  }
+  }
+
+
+
+  try {
+
+    return JSON.parse(value);
+
+  } catch {
+
+    return value;
+
+  }
 
 }
 
@@ -1165,29 +1166,29 @@ function parseSetting(value) {
 
 function buildSettings(rows) {
 
-  const out = {};
+  const out = {};
 
 
 
-  for (const row of rows) {
+  for (const row of rows) {
 
-    if (row.setting_key && !String(row.setting_key).startsWith('staff_profile_')) {
+    if (row.setting_key && !String(row.setting_key).startsWith('staff_profile_')) {
 
-      out[row.setting_key] =
+      out[row.setting_key] =
 
-        parseSetting(
+        parseSetting(
 
-          row.setting_value
+          row.setting_value
 
-        );
+        );
 
-    }
+    }
 
-  }
+  }
 
 
 
-  return out;
+  return out;
 
 }
 
@@ -1195,365 +1196,368 @@ function buildSettings(rows) {
 
 export async function loadCloudState() {
 
-  const gym = await getCurrentGym();
+  const gym = await getCurrentGym();
 
-  const gymId = gym.id;
+  const gymId = gym.id;
 
 
 
-  const [
+  const [
 
-    membershipPlans,
+    membershipPlans,
 
-    membersRows,
+    membersRows,
 
-    leads,
+    leads,
 
-    paymentsRows,
+    paymentsRows,
 
-    attendanceRows,
+    attendanceRows,
 
-    trainersRows,
+    trainersRows,
 
-    ptRows,
+    ptRows,
 
-    progressRows,
+    progressRows,
 
-    workoutRows,
+    workoutRows,
 
-    dietRows,
+    dietRows,
 
-    communicationRows,
+    communicationRows,
 
-    feedbacksRows,
+    feedbacksRows,
 
-    settingsRows,
+    settingsRows,
+    expenseRows,
 
-  ] = await Promise.all([
+  ] = await Promise.all([
 
-    selectTable(
+    selectTable(
 
-      TABLES.membershipPlans,
+      TABLES.membershipPlans,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.members,
+      TABLES.members,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.leads,
+      TABLES.leads,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.payments,
+      TABLES.payments,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.attendance,
+      TABLES.attendance,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.trainers,
+      TABLES.trainers,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.ptSessions,
+      TABLES.ptSessions,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.progressRecords,
+      TABLES.progressRecords,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.workoutPlans,
+      TABLES.workoutPlans,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.dietPlans,
+      TABLES.dietPlans,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.communicationLogs,
+      TABLES.communicationLogs,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.feedbacks,
+      TABLES.feedbacks,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
 
 
-    selectTable(
+    selectTable(
 
-      TABLES.appSettings,
+      TABLES.appSettings,
 
-      gymId
+      gymId
 
-    ),
+    ),
 
-  ]);
+    selectTable(TABLES.expenses, gymId),
 
+  ]);
 
 
-  const members =
 
-    membersRows.map(mapMember);
+  const members =
 
+    membersRows.map(mapMember);
 
 
-  const trainers =
 
-    trainersRows.map(mapTrainer);
+  const trainers =
 
+    trainersRows.map(mapTrainer);
 
 
-  const mappedFeedbacks = feedbacksRows.map((row) => mapFeedback(row, members));
-  const regularFeedbacks = mappedFeedbacks.filter((item) => item.category !== 'Website Enquiry');
-  const websiteEnquiries = mappedFeedbacks.filter((item) => item.category === 'Website Enquiry');
 
+  const mappedFeedbacks = feedbacksRows.map((row) => mapFeedback(row, members));
+  const regularFeedbacks = mappedFeedbacks.filter((item) => item.category !== 'Website Enquiry');
+  const websiteEnquiries = mappedFeedbacks.filter((item) => item.category === 'Website Enquiry');
 
 
-  return {
 
-    gym,
+  return {
 
+    gym,
 
 
-    membershipPlans:
 
-      membershipPlans.map(
+    membershipPlans:
 
-        mapMembershipPlan
+      membershipPlans.map(
 
-      ),
+        mapMembershipPlan
 
+      ),
 
 
-    members,
 
+    members,
 
 
-    leads:
 
-      leads.map(mapLead),
+    leads:
 
+      leads.map(mapLead),
 
 
-    payments:
 
-      paymentsRows.map(
+    payments:
 
-        (r) =>
+      paymentsRows.map(
 
-          mapPayment(
+        (r) =>
 
-            r,
+          mapPayment(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    attendance:
 
-      attendanceRows.map(
+    attendance:
 
-        (r) =>
+      attendanceRows.map(
 
-          mapAttendance(
+        (r) =>
 
-            r,
+          mapAttendance(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    trainers,
 
+    trainers,
 
 
-    ptSessions:
 
-      ptRows.map(
+    ptSessions:
 
-        (r) =>
+      ptRows.map(
 
-          mapPTSession(
+        (r) =>
 
-            r,
+          mapPTSession(
 
-            members,
+            r,
 
-            trainers
+            members,
 
-          )
+            trainers
 
-      ),
+          )
 
+      ),
 
 
-    progressRecords:
 
-      progressRows.map(
+    progressRecords:
 
-        (r) =>
+      progressRows.map(
 
-          mapProgressRecord(
+        (r) =>
 
-            r,
+          mapProgressRecord(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    workoutPlans:
 
-      workoutRows.map(
+    workoutPlans:
 
-        (r) =>
+      workoutRows.map(
 
-          mapWorkoutPlan(
+        (r) =>
 
-            r,
+          mapWorkoutPlan(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    dietPlans:
 
-      dietRows.map(
+    dietPlans:
 
-        (r) =>
+      dietRows.map(
 
-          mapDietPlan(
+        (r) =>
 
-            r,
+          mapDietPlan(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    communicationLogs:
 
-      communicationRows.map(
+    communicationLogs:
 
-        (r) =>
+      communicationRows.map(
 
-          mapCommunicationLog(
+        (r) =>
 
-            r,
+          mapCommunicationLog(
 
-            members
+            r,
 
-          )
+            members
 
-      ),
+          )
 
+      ),
 
 
-    // Keep website enquiries separate from regular Customer Feedback.
-  feedbacks: regularFeedbacks,
-  websiteEnquiries,
 
+    // Keep website enquiries separate from regular Customer Feedback.
+  feedbacks: regularFeedbacks,
+  websiteEnquiries,
 
+    expenses: expenseRows.map((row) => ({ id: row.id, cloudId: row.id, date: row.expense_date || '', category: row.category || '', amount: Number(row.amount || 0), mode: row.payment_mode || '', recipient: row.recipient_name || '', description: row.description || '', createdAt: row.created_at || '' })),
 
-    settings:
+    settings:
 
-      buildSettings(
+      buildSettings(
 
-        settingsRows
+        settingsRows
 
-      ),
+      ),
 
-  };
+  };
 
 }
 
@@ -1561,53 +1565,53 @@ export async function loadCloudState() {
 
 export async function insertRecord(
 
-  tableName,
+  tableName,
 
-  payload
+  payload
 
 ) {
 
-  const gymId =
+  const gymId =
 
-    await getGymId();
-
-
-
-  const {
-
-    data,
-
-    error,
-
-  } = await backendClient
-
-    .from(tableName)
-
-    .insert({
-
-      ...payload,
-
-      gym_id: gymId,
-
-    })
-
-    .select()
-
-    .single();
+    await getGymId();
 
 
 
-  throwIfError(
+  const {
 
-    error,
+    data,
 
-    `Unable to insert into ${tableName}`
+    error,
 
-  );
+  } = await backendClient
+
+    .from(tableName)
+
+    .insert({
+
+      ...payload,
+
+      gym_id: gymId,
+
+    })
+
+    .select()
+
+    .single();
 
 
 
-  return data;
+  throwIfError(
+
+    error,
+
+    `Unable to insert into ${tableName}`
+
+  );
+
+
+
+  return data;
 
 }
 
@@ -1615,53 +1619,53 @@ export async function insertRecord(
 
 export async function updateRecord(
 
-  tableName,
+  tableName,
 
-  id,
+  id,
 
-  payload
+  payload
 
 ) {
 
-  const gymId =
+  const gymId =
 
-    await getGymId();
-
-
-
-  const {
-
-    data,
-
-    error,
-
-  } = await backendClient
-
-    .from(tableName)
-
-    .update(payload)
-
-    .eq('id', id)
-
-    .eq('gym_id', gymId)
-
-    .select()
-
-    .single();
+    await getGymId();
 
 
 
-  throwIfError(
+  const {
 
-    error,
+    data,
 
-    `Unable to update ${tableName}`
+    error,
 
-  );
+  } = await backendClient
+
+    .from(tableName)
+
+    .update(payload)
+
+    .eq('id', id)
+
+    .eq('gym_id', gymId)
+
+    .select()
+
+    .single();
 
 
 
-  return data;
+  throwIfError(
+
+    error,
+
+    `Unable to update ${tableName}`
+
+  );
+
+
+
+  return data;
 
 }
 
@@ -1669,45 +1673,45 @@ export async function updateRecord(
 
 export async function deleteRecord(
 
-  tableName,
+  tableName,
 
-  id
+  id
 
 ) {
 
-  const gymId =
+  const gymId =
 
-    await getGymId();
-
-
-
-  const {
-
-    error,
-
-  } = await backendClient
-
-    .from(tableName)
-
-    .delete()
-
-    .eq('id', id)
-
-    .eq('gym_id', gymId);
+    await getGymId();
 
 
 
-  throwIfError(
+  const {
 
-    error,
+    error,
 
-    `Unable to delete from ${tableName}`
+  } = await backendClient
 
-  );
+    .from(tableName)
+
+    .delete()
+
+    .eq('id', id)
+
+    .eq('gym_id', gymId);
 
 
 
-  return true;
+  throwIfError(
+
+    error,
+
+    `Unable to delete from ${tableName}`
+
+  );
+
+
+
+  return true;
 
 }
 
@@ -1715,137 +1719,137 @@ export async function deleteRecord(
 
 /*
 
- * FIX:
+ * FIX:
 
- * app_settings.setting_value is JSONB.
+ * app_settings.setting_value is JSONB.
 
- *
+ *
 
- * We now store the value directly instead of
+ * We now store the value directly instead of
 
- * JSON.stringify(value).
+ * JSON.stringify(value).
 
- *
+ *
 
- * This is important for:
+ * This is important for:
 
- *   publicPage
+ *   publicPage
 
- *   publicPage.trainers
+ *   publicPage.trainers
 
- *   publicPage.packages
+ *   publicPage.packages
 
- *   membershipPrices
+ *   membershipPrices
 
- *
+ *
 
- * It also uses an atomic UPSERT against:
+ * It also uses an atomic UPSERT against:
 
- *   gym_id + setting_key
+ *   gym_id + setting_key
 
- */
+ */
 
 export async function saveSettings(
 
-  settings
+  settings
 
 ) {
 
-  const gymId =
+  const gymId =
 
-    await getGymId();
-
-
-
-  const entries =
-
-    Object.entries(
-
-      settings || {}
-
-    );
+    await getGymId();
 
 
 
-  if (!entries.length) {
+  const entries =
 
-    return settings;
+    Object.entries(
 
-  }
+      settings || {}
 
-
-
-  const rows =
-
-    entries.map(
-
-      ([key, value]) => ({
-
-        gym_id: gymId,
+    );
 
 
 
-        setting_key:
+  if (!entries.length) {
 
-          key,
+    return settings;
 
-
-
-        /*
-
-         * IMPORTANT:
-
-         * Do NOT JSON.stringify here.
-
-         * Cloudflare column is JSONB.
-
-         */
-
-        setting_value:
-
-          value,
-
-      })
-
-    );
+  }
 
 
 
-  const {
+  const rows =
 
-    error,
+    entries.map(
 
-  } = await backendClient
+      ([key, value]) => ({
 
-    .from(TABLES.appSettings)
-
-    .upsert(
-
-      rows,
-
-      {
-
-        onConflict:
-
-          'gym_id,setting_key',
-
-      }
-
-    );
+        gym_id: gymId,
 
 
 
-  throwIfError(
+        setting_key:
 
-    error,
-
-    'Unable to save gym settings'
-
-  );
+          key,
 
 
 
-  return settings;
+        /*
+
+         * IMPORTANT:
+
+         * Do NOT JSON.stringify here.
+
+         * Cloudflare column is JSONB.
+
+         */
+
+        setting_value:
+
+          value,
+
+      })
+
+    );
+
+
+
+  const {
+
+    error,
+
+  } = await backendClient
+
+    .from(TABLES.appSettings)
+
+    .upsert(
+
+      rows,
+
+      {
+
+        onConflict:
+
+          'gym_id,setting_key',
+
+      }
+
+    );
+
+
+
+  throwIfError(
+
+    error,
+
+    'Unable to save gym settings'
+
+  );
+
+
+
+  return settings;
 
 }
 
@@ -1853,99 +1857,99 @@ export async function saveSettings(
 
 export async function publicCheckIn({
 
-  gymId,
+  gymId,
 
-  memberNumber,
+  memberNumber,
 
-  latitude,
+  latitude,
 
-  longitude,
+  longitude,
 
-  gymLatitude,
+  gymLatitude,
 
-  gymLongitude,
+  gymLongitude,
 
 }) {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'public_check_in',
+    'public_check_in',
 
-    {
+    {
 
-      p_gym_id:
+      p_gym_id:
 
-        gymId,
-
-
-
-      p_member_number:
-
-        String(
-
-          memberNumber || ''
-
-        ).trim(),
+        gymId,
 
 
 
-      p_lat:
+      p_member_number:
 
-        Number(latitude),
+        String(
 
+          memberNumber || ''
 
-
-      p_lng:
-
-        Number(longitude),
+        ).trim(),
 
 
 
-      p_gym_lat:
+      p_lat:
 
-        Number(gymLatitude),
-
-
-
-      p_gym_lng:
-
-        Number(gymLongitude),
-
-    }
-
-  );
+        Number(latitude),
 
 
 
-  throwIfError(
+      p_lng:
 
-    error,
-
-    'Unable to mark attendance'
-
-  );
+        Number(longitude),
 
 
 
-  return (
+      p_gym_lat:
 
-    data || {
+        Number(gymLatitude),
 
-      success: false,
 
-      message:
 
-        'Attendance service returned no response.',
+      p_gym_lng:
 
-    }
+        Number(gymLongitude),
 
-  );
+    }
+
+  );
+
+
+
+  throwIfError(
+
+    error,
+
+    'Unable to mark attendance'
+
+  );
+
+
+
+  return (
+
+    data || {
+
+      success: false,
+
+      message:
+
+        'Attendance service returned no response.',
+
+    }
+
+  );
 
 }
 
@@ -1953,107 +1957,107 @@ export async function publicCheckIn({
 
 export async function publicSubmitFeedback({
 
-  gymId,
+  gymId,
 
-  memberName,
+  memberName,
 
-  category,
+  category,
 
-  priority,
+  priority,
 
-  feedback,
+  feedback,
 
 }) {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'public_submit_feedback',
+    'public_submit_feedback',
 
-    {
+    {
 
-      p_gym_id:
+      p_gym_id:
 
-        gymId,
-
-
-
-      p_member_name:
-
-        String(
-
-          memberName || ''
-
-        ).trim(),
+        gymId,
 
 
 
-      p_category:
+      p_member_name:
 
-        String(
+        String(
 
-          category ||
+          memberName || ''
 
-          'General'
-
-        ).trim(),
+        ).trim(),
 
 
 
-      p_priority:
+      p_category:
 
-        String(
+        String(
 
-          priority ||
+          category ||
 
-          'medium'
+          'General'
 
-        )
-
-          .trim()
-
-          .toLowerCase(),
+        ).trim(),
 
 
 
-      p_feedback:
+      p_priority:
 
-        String(
+        String(
 
-          feedback || ''
+          priority ||
 
-        ).trim(),
+          'medium'
 
-    }
+        )
 
-  );
+          .trim()
 
-
-
-  throwIfError(
-
-    error,
-
-    'Unable to submit feedback'
-
-  );
+          .toLowerCase(),
 
 
 
-  return (
+      p_feedback:
 
-    data || {
+        String(
 
-      success: true,
+          feedback || ''
 
-    }
+        ).trim(),
 
-  );
+    }
+
+  );
+
+
+
+  throwIfError(
+
+    error,
+
+    'Unable to submit feedback'
+
+  );
+
+
+
+  return (
+
+    data || {
+
+      success: true,
+
+    }
+
+  );
 
 }
 
@@ -2088,41 +2092,41 @@ export async function publicSubmitEnquiry({ gymId, name, phone, email, intereste
 
 export async function getMyAccess() {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'get_my_access'
+    'get_my_access'
 
-  );
-
-
-
-  throwIfError(
-
-    error,
-
-    'Unable to read user permissions'
-
-  );
+  );
 
 
 
-  return (
+  throwIfError(
 
-    data || {
+    error,
 
-      role: 'staff',
+    'Unable to read user permissions'
 
-      permissions: {},
+  );
 
-    }
 
-  );
+
+  return (
+
+    data || {
+
+      role: 'staff',
+
+      permissions: {},
+
+    }
+
+  );
 
 }
 
@@ -2142,31 +2146,31 @@ export async function provisionStaffLogin({ email, password, displayName = '', p
 
 export async function getGymStaff() {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'get_gym_staff'
+    'get_gym_staff'
 
-  );
-
-
-
-  throwIfError(
-
-    error,
-
-    'Unable to load staff accounts'
-
-  );
+  );
 
 
 
-  return data || [];
+  throwIfError(
+
+    error,
+
+    'Unable to load staff accounts'
+
+  );
+
+
+
+  return data || [];
 
 }
 
@@ -2174,51 +2178,51 @@ export async function getGymStaff() {
 
 export async function updateStaffPermissions(
 
-  userId,
+  userId,
 
-  permissions
+  permissions
 
 ) {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'update_staff_permissions',
+    'update_staff_permissions',
 
-    {
+    {
 
-      p_user_id:
+      p_user_id:
 
-        userId,
-
-
-
-      p_permissions:
-
-        permissions,
-
-    }
-
-  );
+        userId,
 
 
 
-  throwIfError(
+      p_permissions:
 
-    error,
+        permissions,
 
-    'Unable to update staff permissions'
+    }
 
-  );
+  );
 
 
 
-  return data;
+  throwIfError(
+
+    error,
+
+    'Unable to update staff permissions'
+
+  );
+
+
+
+  return data;
 
 }
 
@@ -2226,51 +2230,51 @@ export async function updateStaffPermissions(
 
 export async function setStaffActive(
 
-  userId,
+  userId,
 
-  isActive
+  isActive
 
 ) {
 
-  const {
+  const {
 
-    data,
+    data,
 
-    error,
+    error,
 
-  } = await backendClient.rpc(
+  } = await backendClient.rpc(
 
-    'set_staff_active',
+    'set_staff_active',
 
-    {
+    {
 
-      p_user_id:
+      p_user_id:
 
-        userId,
-
-
-
-      p_is_active:
-
-        isActive,
-
-    }
-
-  );
+        userId,
 
 
 
-  throwIfError(
+      p_is_active:
 
-    error,
+        isActive,
 
-    'Unable to update staff status'
+    }
 
-  );
+  );
 
 
 
-  return data;
+  throwIfError(
+
+    error,
+
+    'Unable to update staff status'
+
+  );
+
+
+
+  return data;
 
 }
 

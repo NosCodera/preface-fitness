@@ -1,7 +1,7 @@
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const ALLOWED_TABLES = new Set([
   'membership_plans','members','payments','attendance','leads','trainers','pt_sessions',
-  'progress_records','workout_plans','diet_plans','communication_logs','feedbacks','app_settings',
+  'progress_records','workout_plans','diet_plans','communication_logs','feedbacks','expense_records','app_settings',
   'gym_users','member_profiles','public_enquiries'
 ]);
 
@@ -19,6 +19,7 @@ const TABLE_MAP = {
  diet_plans:{columns:['id','gym_id','name','goal','calories','protein','duration_weeks','coach','notes','assigned_member_ids','meals','metadata','created_at','updated_at'],json:{assigned_member_ids:'assigned_member_ids_json',meals:'meals_json',metadata:'metadata_json'}},
  communication_logs:{columns:['id','gym_id','member_id','member_name','channel','message','status','sent_at','metadata','created_at','direction','template','subject','communication_date','communication_time'],json:{metadata:'metadata_json'}},
  feedbacks:{columns:['id','gym_id','member_id','member_name','category','priority','feedback','status','feedback_date','notes','created_at','updated_at']},
+ expense_records:{columns:['id','gym_id','expense_date','category','amount','payment_mode','recipient_name','description','created_at','updated_at']},
  app_settings:{columns:['id','gym_id','setting_key','setting_value','created_at','updated_at'],json:{setting_value:'setting_value_json'}}
 };
 const JSON_COLUMNS = new Set(['metadata_json','pt_pricing_json','photos_json','assigned_member_ids_json','exercises_json','meals_json','setting_value_json']);
@@ -53,7 +54,7 @@ function canWrite(user,table){
    membership_plans:'memberships',trainers:'trainers',pt_sessions:'trainers',
    progress_records:'progress',workout_plans:'training',diet_plans:'diet',
    communication_logs:'communication',feedbacks:'feedback',public_enquiries:'enquiries',
-   app_settings:'settings'
+   app_settings:'settings',expense_records:'expenses'
   }[table]||table;
   const candidates=[p?.tables?.[table],p?.[table],p?.[pageKey]];
   return candidates.some(v=>v===true || v?.write===true || v?.create===true || v?.manage===true);
