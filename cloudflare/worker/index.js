@@ -78,7 +78,7 @@ export default {
   if(req.method==='OPTIONS') return new Response(null,{status:204,headers});
   const url=new URL(req.url); const path=url.pathname;
   try{
-   if(path==='/health') return response({ok:true,service:'preface-fitness-api',time:new Date().toISOString()},200,headers);
+   if(path==='/health') return response({ok:true,service:'preface-fitness-api',build:'expense-manager-birthdays-v2',time:new Date().toISOString()},200,headers);
    // Public gym profile and feedback endpoints intentionally do not require staff auth.
    if(path==='/api/public/gym-profile' && req.method==='GET'){
     const gymId=String(url.searchParams.get('gymId')||''); if(!gymId) return response({error:'gymId is required'},400,headers);
