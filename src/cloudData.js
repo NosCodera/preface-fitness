@@ -244,7 +244,7 @@ function mapMember(row) {
 
     phone: row.phone || '',
 
-    email: row.email || '',
+    email: row.email || row.metadata?.email || '',
 
 
 

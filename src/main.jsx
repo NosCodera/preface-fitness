@@ -7258,6 +7258,8 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
       return null;
     }
 
+    const memberProfileMeta = readMemberMeta(member.notes);
+    const memberAadhaar = memberProfileMeta.gstinAadhaar || member.gstinAadhaar || '';
     const memberPTPackages = ptSessions.filter((item) => item.memberId === member.id).sort((a,b) => String(b.date || '').localeCompare(String(a.date || '')));
     const memberWorkoutPlans = workoutPlans.filter((plan) => (plan.assignedMemberIds || []).some((id) => String(id) === String(member.id)));
     const memberDietPlans = dietPlans.filter((plan) => (plan.assignedMemberIds || []).some((id) => String(id) === String(member.id)));
@@ -7676,6 +7678,7 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
               <div><span>Full name</span><strong>{member.name}</strong></div>
               <div><span>Phone</span><strong>{member.phone}</strong></div>
               <div><span>Email</span><strong>{member.email || 'Not provided'}</strong></div>
+              <div><span>Aadhaar number</span><strong>{memberAadhaar || 'Not provided'}</strong></div>
               <div><span>Birthday</span><strong>{formatDate(member.dob)}</strong></div>
               <div><span>Diet preference</span><strong>{member.dietPreference || 'Not provided'}</strong></div>
               <div><span>Gender</span><strong>{member.gender || 'Not provided'}</strong></div>
