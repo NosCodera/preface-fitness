@@ -5141,7 +5141,7 @@ function App() {
         </div>
         <div className="compact-sidebar-label">QUICK ACCESS</div>
         <nav className="compact-sidebar-nav">
-          {visibleNav.filter((item) => ['Dashboard', 'Members', 'Attendance', 'Payments', 'Expense Manager', 'Birthdays & Anniversaries', 'Settings', 'Staff Access'].includes(item.label)).slice(0, isOwner ? 6 : 5).map(({ label, icon: Icon }) => (
+          {visibleNav.filter((item) => ['Dashboard', 'Members', 'Attendance', 'Payments', 'Expense Manager', 'Birthdays & Anniversaries', 'Settings', 'Staff Access'].includes(item.label)).map(({ label, icon: Icon }) => (
             <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label)} title={label}>
               <Icon size={21} strokeWidth={2.1} /><span>{label}</span>
             </button>
