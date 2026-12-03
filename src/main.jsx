@@ -4,7 +4,9 @@ import {
   Activity,
   BarChart3,
   AlertCircle,
+  ArrowDown,
   ArrowDownRight,
+  ArrowUp,
   ArrowUpRight,
   Bell,
   CalendarDays,
@@ -2760,8 +2762,30 @@ function App() {
       date: item.createdAt || item.date || '',
       page: 'Customer Feedback',
     }));
-    return [...enquiries, ...feedback].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()).slice(0, 30);
-  }, [data.websiteEnquiries, data.feedbacks]);
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const monthDay = (value) => {
+      const parsed = parseProfileDate(value);
+      return parsed ? parsed.slice(5) : '';
+    };
+    const todayMonthDay = todayKey.slice(5);
+    const celebrations = (data.members || []).map((member, index) => {
+      const birthdayToday = monthDay(member.dob || member.birthday) === todayMonthDay;
+      const anniversaryToday = monthDay(member.anniversaryDate || member.anniversary || member.start || member.joinDate) === todayMonthDay;
+      if (!birthdayToday && !anniversaryToday) return null;
+      const types = [birthdayToday ? 'Birthday' : '', anniversaryToday ? 'Membership Anniversary' : ''].filter(Boolean);
+      return {
+        id: `celebration:${String(member.cloudId || member.id || member.memberId || index)}:${todayKey}`,
+        type: 'celebration',
+        title: types.join(' & ') + (types.length > 1 ? ' today' : ' today'),
+        name: member.name || member.fullName || 'Member',
+        detail: 'Today’s celebration reminder',
+        date: `${todayKey}T00:00:00`,
+        page: 'Birthdays & Anniversaries',
+      };
+    }).filter(Boolean);
+    return [...enquiries, ...feedback, ...celebrations].sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime()).slice(0, 50);
+  }, [data.websiteEnquiries, data.feedbacks, data.members]);
   const unreadNotificationCount = notificationItems.filter((item) => !notificationReadIds.includes(item.id)).length;
   const seenWebsiteEnquiriesRef = useRef(null);
   const seenAdminNotificationsRef = useRef(null);
@@ -5130,7 +5154,7 @@ function App() {
           </div>
         </div>
       )}
-      {(() => { const todayKey = today.slice(5); const monthDay = (value) => { const parsed = parseProfileDate(value); return parsed ? parsed.slice(5) : ''; }; const todays = (data.members || []).map((member) => { const birthdayToday = monthDay(member.dob || member.birthday) === todayKey; const anniversaryToday = monthDay(member.anniversaryDate || member.anniversary || member.start || member.joinDate) === todayKey; return { ...member, reminderTypes: [birthdayToday ? 'Birthday' : '', anniversaryToday ? 'Membership Anniversary' : ''].filter(Boolean) }; }).filter((member) => member.reminderTypes.length); return todays.length && !birthdayAlertDismissed ? <div className="pf-birthday-alert" style={{position:'relative',zIndex:1000,display:'flex',justifyContent:'space-between',alignItems:'center',gap:16,margin:'12px 14px',padding:'13px 18px',border:'1px solid #f3c86b',borderRadius:12,background:'#fff8df',color:'#6b4700',boxShadow:'0 8px 24px #8a6b241a'}} role="status"><div style={{display:'flex',flexDirection:'column',gap:3}}><strong>🎉 Today’s celebrations</strong><span>{todays.map((x) => `${x.name} (${x.reminderTypes.join(' & ')})`).join(' · ')}</span></div><button type="button" style={{border:0,background:'transparent',cursor:'pointer',color:'inherit'}} aria-label="Dismiss birthday reminder" onClick={() => setBirthdayAlertDismissed(true)}><X size={18}/></button></div> : null; })()}
+      {(() => { const todayKey = today.slice(5); const monthDay = (value) => { const parsed = parseProfileDate(value); return parsed ? parsed.slice(5) : ''; }; const todays = (data.members || []).map((member) => { const birthdayToday = monthDay(member.dob || member.birthday) === todayKey; const anniversaryToday = monthDay(member.anniversaryDate || member.anniversary || member.start || member.joinDate) === todayKey; return { ...member, reminderTypes: [birthdayToday ? 'Birthday' : '', anniversaryToday ? 'Membership Anniversary' : ''].filter(Boolean) }; }).filter((member) => member.reminderTypes.length); return todays.length && !birthdayAlertDismissed ? <div className="pf-birthday-alert" style={{position:'fixed',top:14,left:'50%',transform:'translateX(-50%)',width:'min(720px, calc(100vw - 36px))',zIndex:1000000,display:'flex',justifyContent:'space-between',alignItems:'center',gap:16,margin:0,padding:'12px 18px',border:'1px solid #f0c66a',borderRadius:16,background:'linear-gradient(110deg, #fff8df 0%, #fff0c2 52%, #ffefcf 100%)',color:'#704900',boxShadow:'0 12px 34px rgba(126,91,19,.22)',animation:'pfCelebrationPulse 2.2s ease-in-out infinite'}} role="status"><div style={{display:'flex',flexDirection:'column',gap:3}}><strong>🎉 Today’s celebrations</strong><span>{todays.map((x) => `${x.name} (${x.reminderTypes.join(' & ')})`).join(' · ')}</span></div><button type="button" style={{border:0,background:'transparent',cursor:'pointer',color:'inherit'}} aria-label="Dismiss birthday reminder" onClick={() => setBirthdayAlertDismissed(true)}><X size={18}/></button></div> : null; })()}
       <aside className={`sidebar sidebar-compact ${sidebarOpen ? 'open' : 'collapsed'}`}>
         <div className="brand-block compact-brand">
           <div className="brand-logo"><img src={LOGO_URL} alt="Preface Fitness logo" /></div>
@@ -5197,7 +5221,7 @@ function App() {
                     {notificationItems.filter((item) => !notificationReadIds.includes(item.id)).length ? notificationItems.filter((item) => !notificationReadIds.includes(item.id)).map((item) => {
                       const unread = true;
                       return <button type="button" key={item.id} onClick={() => { markNotificationRead(item.id); setNotificationsOpen(false); navigate(item.page); }} style={{width:'100%',display:'flex',gap:11,textAlign:'left',padding:'13px 15px',border:0,borderBottom:'1px solid #f0f1f6',background:'#f7f5ff',cursor:'pointer',color:'#26344c'}}>
-                        <span style={{width:36,height:36,flex:'0 0 36px',display:'grid',placeItems:'center',borderRadius:12,background:item.type==='enquiry'?'#e9f5ff':'#e8fbf5',color:item.type==='enquiry'?'#347dcc':'#0a9b79'}}>{item.type==='enquiry'?<Mail size={17}/>:<MessageCircle size={17}/>}</span>
+                        <span style={{width:36,height:36,flex:'0 0 36px',display:'grid',placeItems:'center',borderRadius:12,background:item.type==='enquiry'?'#e9f5ff':item.type==='celebration'?'#fff3d6':'#e8fbf5',color:item.type==='enquiry'?'#347dcc':item.type==='celebration'?'#c18418':'#0a9b79'}}>{item.type==='enquiry'?<Mail size={17}/>:item.type==='celebration'?<CalendarDays size={17}/>:<MessageCircle size={17}/>}</span>
                         <span style={{minWidth:0,flex:1}}><strong style={{display:'block',fontSize:12,fontWeight:850}}>{item.title}</strong><span style={{display:'block',fontSize:12,marginTop:3,color:'#536078'}}>{item.name}</span><span style={{display:'block',fontSize:11,marginTop:3,color:'#8792a5',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{item.detail}</span><small style={{display:'block',marginTop:5,color:'#9aa3b2',fontSize:10}}>{item.date ? new Date(item.date).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : 'Recently'}</small></span>
                         {unread && <span style={{width:8,height:8,marginTop:5,borderRadius:99,background:'#7652f6',flex:'0 0 8px'}}/>}
                       </button>;
@@ -5212,8 +5236,8 @@ function App() {
                   <div style={{textAlign:'left',minWidth:0}}><strong style={{display:'block',maxWidth:135,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{isOwner ? adminDisplayName : 'Staff Member'}</strong><span>{isOwner ? 'Owner' : 'Staff'}</span></div>
                   <ChevronDown size={15} />
                 </button>
-                {adminMenuOpen && <div role="menu" style={{position:'absolute',right:0,top:56,minWidth:190,zIndex:150,padding:6,background:'#fff',border:'1px solid #e7e5f2',borderRadius:13,boxShadow:'0 16px 42px rgba(31,35,72,.18)'}}>
-                  {isOwner && <button type="button" role="menuitem" onClick={openProfileEditor} style={{width:'100%',display:'flex',alignItems:'center',gap:9,padding:'11px 12px',border:0,borderRadius:9,background:'transparent',color:'#26344c',fontWeight:800,textAlign:'left',cursor:'pointer'}}><Pencil size={16}/> Edit profile</button>}
+                {adminMenuOpen && <div role="menu" style={{position:'absolute',right:0,top:52,minWidth:154,zIndex:150,padding:4,background:'#fff',border:'1px solid #e7e5f2',borderRadius:11,boxShadow:'0 12px 30px rgba(31,35,72,.16)'}}>
+                  {isOwner && <button type="button" role="menuitem" onClick={openProfileEditor} style={{width:'100%',display:'flex',alignItems:'center',gap:7,padding:'8px 9px',border:0,borderRadius:8,background:'transparent',color:'#26344c',fontSize:13,fontWeight:750,textAlign:'left',cursor:'pointer',whiteSpace:'nowrap'}}><Pencil size={14}/> Edit profile</button>}
                   {!isOwner && <div style={{padding:'10px 12px',fontSize:12,color:'#7b879b'}}>Signed in as staff</div>}
                 </div>}
               </div>
@@ -5266,8 +5290,8 @@ function App() {
           {active === 'Communication' && <CommunicationPage members={data.members} logs={data.communicationLogs || []} setModal={setModal} deleteCommunicationLog={deleteCommunicationLog} />}
           {active === 'Customer Feedback' && <FeedbackPage feedbacks={data.feedbacks || []} members={data.members || []} setModal={setModal} deleteFeedback={deleteFeedback} />}
           {active === 'Reports' && <ReportsPage data={data} revenue={revenue} />}
-          {active === 'Expense Manager' && <ExpenseManagerPage expenses={data.expenses || []} setData={setData} setToast={setToast} />}
-          {active === 'Birthdays & Anniversaries' && <BirthdaysAnniversariesPage members={data.members || []} />} 
+          {active === 'Expense Manager' && <ExpenseManagerPage expenses={data.expenses || []} setData={setData} setToast={setToast} settings={data.settings || {}} />}
+          {active === 'Birthdays & Anniversaries' && <BirthdaysAnniversariesPage members={data.members || []} settings={data.settings || {}} />} 
           {active === 'Staff Access' && isOwner && <StaffAccessPage />}
           {active === 'Settings' && <SettingsPage exportBackup={exportBackup} importBackup={importBackup} onExportExcel={exportMembersExcel} onImportExcel={handleExcelFile} data={data} setData={setData} dbReady={dbReady} resetData={() => {
             if (window.confirm('Reset the local Preface Fitness database to demo data?')) {
@@ -7249,20 +7273,44 @@ function printMemberDietPlans(member, settings, plans = []) {
   win.document.open(); win.document.write(html); win.document.close();
 }
 
+function compareMemberIds(a, b) {
+  const left = String(a?.id || a?.memberCode || '').trim();
+  const right = String(b?.id || b?.memberCode || '').trim();
+  const leftMatch = left.match(/^(.*?)(\\d+)$/);
+  const rightMatch = right.match(/^(.*?)(\\d+)$/);
+
+  if (leftMatch && rightMatch) {
+    const prefixCompare = leftMatch[1].toUpperCase().localeCompare(rightMatch[1].toUpperCase());
+    if (prefixCompare !== 0) return prefixCompare;
+    const numberCompare = Number(leftMatch[2]) - Number(rightMatch[2]);
+    if (numberCompare !== 0) return numberCompare;
+    return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+  }
+
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+}
+
 function MembersPage({ members, query, setQuery, setModal, markAttendance, deleteMember, settings, payments = [], ptSessions = [], trainers = [], workoutPlans = [], dietPlans = [], sendMemberPortalCredentials, isOwner = false }) {
   const [statusFilter, setStatusFilter] = useState('All');
+  const [membersPage, setMembersPage] = useState(1);
+  const [membersPageSize, setMembersPageSize] = useState(20);
+  const [memberSortDirection, setMemberSortDirection] = useState('asc');
   const [selectedMember, setSelectedMember] = useState(null);
   const [workoutPlansExpanded, setWorkoutPlansExpanded] = useState(false);
   const [dietPlansExpanded, setDietPlansExpanded] = useState(false);
   const [ptHistoryExpanded, setPtHistoryExpanded] = useState(false);
   const [fitnessMedicalExpanded, setFitnessMedicalExpanded] = useState(false);
 
-  const filtered = members.filter((member) => {
+  // Sort the complete member collection by Member ID before pagination.
+  // This keeps a re-added older ID in its natural sequence position.
+  const sortedMembers = [...members].sort((a, b) => memberSortDirection === 'asc' ? compareMemberIds(a, b) : compareMemberIds(b, a));
+  const filtered = sortedMembers.filter((member) => {
     const q = query.toLowerCase();
     const matchesSearch = [member.name, member.phone, member.email, member.id, member.plan]
       .join(' ').toLowerCase().includes(q);
     return matchesSearch && (statusFilter === 'All' || member.status === statusFilter);
   });
+  const pagedMembers = filtered.slice((membersPage - 1) * membersPageSize, membersPage * membersPageSize);
 
   if (selectedMember) {
     const member = members.find((m) => m.id === selectedMember);
@@ -7942,7 +7990,8 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
     <div className="panel">
       <div className="member-toolbar">
         <div className="search-box member-search"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name, phone, email or member ID..." /></div>
-        <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option>All</option><option>Active</option><option>Expiring</option><option>Expired</option></select>
+        <select className="filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setMembersPage(1); }}><option>All</option><option>Active</option><option>Expiring</option><option>Expired</option></select>
+        <button type="button" onClick={() => { setMemberSortDirection(value => value === 'asc' ? 'desc' : 'asc'); setMembersPage(1); }} title={memberSortDirection === 'asc' ? 'Ascending Member ID (click for descending)' : 'Descending Member ID (click for ascending)'} aria-label={memberSortDirection === 'asc' ? 'Switch to descending Member ID order' : 'Switch to ascending Member ID order'} style={{width:42,height:42,display:'inline-flex',alignItems:'center',justifyContent:'center',borderRadius:12,border:'1px solid #cbd5ff',background:memberSortDirection === 'asc'?'linear-gradient(135deg,#e8f1ff,#e8fff8)':'linear-gradient(135deg,#fff0e8,#f2eaff)',color:memberSortDirection === 'asc'?'#2563a8':'#7c3aed',boxShadow:'0 3px 10px rgba(65,80,150,.10)',cursor:'pointer',flexShrink:0}}><>{memberSortDirection === 'asc' ? <ArrowUp size={20} strokeWidth={2.8}/> : <ArrowDown size={20} strokeWidth={2.8}/>}</></button>
         <PrintIconButton label="Print filtered members" onClick={() => printProfessionalReport({
           gymName: settings?.gymName || 'Preface Fitness', title: 'Members Register',
           subtitle: 'Member list based on the filters currently applied on screen',
@@ -7952,7 +8001,7 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
         })} />
       </div>
       <div className="table-wrap"><table className="members-list-table"><thead><tr><th>Member</th><th>Contact</th><th>Membership</th><th>Expiry</th><th>Visits</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>
-        {filtered.map((member) => <tr key={member.id}>
+        {pagedMembers.map((member) => <tr key={member.id}>
           <td><button className="member-name-button" onClick={() => setSelectedMember(member.id)}><div className="member-cell"><div className="avatar soft" style={{ overflow: 'hidden' }}>
             {member.photo ? (
               <img src={member.photo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -7968,6 +8017,7 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
         </tr>)}
         {!filtered.length && <tr><td colSpan="8"><EmptyState title="No members found" text="Try another search or add a new member." /></td></tr>}
       </tbody></table></div>
+      <TablePagination total={filtered.length} page={membersPage} pageSize={membersPageSize} onPageChange={setMembersPage} onPageSizeChange={(n) => { setMembersPageSize(n); setMembersPage(1); }} label="members" />
     </div>
   </>;
 }
@@ -8306,9 +8356,52 @@ function PublicAttendancePage({ data, setData }) {
   );
 }
 
+
+function TablePagination({ total, page, pageSize, onPageChange, onPageSizeChange, label = 'entries' }) {
+  const [customMode, setCustomMode] = useState(false);
+  const [customValue, setCustomValue] = useState('');
+  const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = total ? (safePage - 1) * pageSize + 1 : 0;
+  const end = Math.min(safePage * pageSize, total);
+  const options = [10, 20, 40, 60, 80, 100, 200];
+
+  return <div className="pf-table-pagination" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',padding:'13px 2px 2px',color:'#718096',fontSize:12}}>
+    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+      <span>Show</span>
+      <select aria-label={`Entries per page for ${label}`} value={customMode ? 'Custom' : String(pageSize)} onChange={(e) => {
+        if (e.target.value === 'Custom') { setCustomMode(true); setCustomValue(String(pageSize)); return; }
+        setCustomMode(false); setCustomValue(''); onPageSizeChange(Number(e.target.value));
+      }} style={{height:34,minWidth:82,padding:'0 9px',border:'1px solid #dfe6ef',borderRadius:9,background:'#fff',color:'#34445e',fontWeight:700}}>
+        {options.map((n) => <option key={n} value={n}>{n}</option>)}
+        <option value="Custom">Custom</option>
+      </select>
+      {customMode && <input aria-label="Custom entries per page" type="text" inputMode="numeric" pattern="[0-9]*" value={customValue} placeholder="Enter number" onChange={(e) => {
+        const digits = e.target.value.replace(/\D/g, '').slice(0, 5);
+        setCustomValue(digits);
+        const parsed = Number(digits);
+        if (digits && Number.isSafeInteger(parsed) && parsed > 0) onPageSizeChange(parsed);
+      }} style={{width:112,height:34,padding:'0 9px',border:'1px solid #dfe6ef',borderRadius:9,background:'#fff',color:'#34445e',fontWeight:700}} />}
+      <span>{label}</span>
+    </div>
+    <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+      <span>Showing {start}–{end} of {total}</span>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={safePage <= 1} onClick={() => onPageChange(1)}>«</button>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={safePage <= 1} onClick={() => onPageChange(safePage - 1)}>‹</button>
+      <span style={{fontWeight:800,color:'#34445e'}}>Page {safePage} / {totalPages}</span>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={safePage >= totalPages} onClick={() => onPageChange(safePage + 1)}>›</button>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={safePage >= totalPages} onClick={() => onPageChange(totalPages)}>»</button>
+    </div>
+  </div>;
+}
+
 function AttendancePage({ attendance, members, markAttendance, isOwner = false, removeAttendanceRecord }) {
   const [selectedDate, setSelectedDate] = useState(today);
   const [search, setSearch] = useState('');
+  const [checkinPage, setCheckinPage] = useState(1);
+  const [checkinPageSize, setCheckinPageSize] = useState(20);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyPageSize, setHistoryPageSize] = useState(20);
 
   const dayAttendance = attendance.filter(
     (record) => record.date === selectedDate
@@ -8352,6 +8445,8 @@ function AttendancePage({ attendance, members, markAttendance, isOwner = false, 
   const selectedRecords = [...dayAttendance].sort((a, b) =>
     String(b.time).localeCompare(String(a.time))
   );
+  const pagedCheckinMembers = filteredMembers.slice((checkinPage - 1) * checkinPageSize, checkinPage * checkinPageSize);
+  const pagedHistoryRecords = selectedRecords.slice((historyPage - 1) * historyPageSize, historyPage * historyPageSize);
 
   return (
     <div className="page">
@@ -8437,7 +8532,7 @@ function AttendancePage({ attendance, members, markAttendance, isOwner = false, 
             </thead>
 
             <tbody>
-              {filteredMembers.map((member) => {
+              {pagedCheckinMembers.map((member) => {
                 const present = isMemberPresent(member);
 
                 return (
@@ -8541,6 +8636,8 @@ function AttendancePage({ attendance, members, markAttendance, isOwner = false, 
             </tbody>
           </table>
 
+          <TablePagination total={filteredMembers.length} page={checkinPage} pageSize={checkinPageSize} onPageChange={setCheckinPage} onPageSizeChange={(n) => { setCheckinPageSize(n); setCheckinPage(1); }} label="members" />
+
           {!filteredMembers.length && (
             <EmptyState
               title="No members found"
@@ -8571,7 +8668,7 @@ function AttendancePage({ attendance, members, markAttendance, isOwner = false, 
             </thead>
 
             <tbody>
-              {selectedRecords.map((record) => {
+              {pagedHistoryRecords.map((record) => {
                 const member = members.find(
                   (m) => m.name === record.member
                 );
@@ -8602,6 +8699,8 @@ function AttendancePage({ attendance, members, markAttendance, isOwner = false, 
               })}
             </tbody>
           </table>
+
+          <TablePagination total={selectedRecords.length} page={historyPage} pageSize={historyPageSize} onPageChange={setHistoryPage} onPageSizeChange={(n) => { setHistoryPageSize(n); setHistoryPage(1); }} label="check-ins" />
 
           {!selectedRecords.length && (
             <EmptyState
@@ -10161,6 +10260,11 @@ function PaymentsPage({ payments, overdue, setModal, deletePayment, members = []
   const [typeFilter, setTypeFilter] = useState('All');
   const [modeFilter, setModeFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [pendingExpanded, setPendingExpanded] = useState(false);
+  const [pendingPage, setPendingPage] = useState(1);
+  const [pendingPageSize, setPendingPageSize] = useState(20);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState(20);
 
   const totalRevenue = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
   const membershipRevenue = payments
@@ -10189,6 +10293,9 @@ function PaymentsPage({ payments, overdue, setModal, deletePayment, members = []
     };
     return timeOf(b) - timeOf(a);
   });
+  const pendingMembers = members.filter((member) => Number(member.due || 0) > 0).sort((a, b) => Number(b.due || 0) - Number(a.due || 0));
+  const pagedPendingMembers = pendingMembers.slice((pendingPage - 1) * pendingPageSize, pendingPage * pendingPageSize);
+  const pagedPayments = filteredPayments.slice((ledgerPage - 1) * ledgerPageSize, ledgerPage * ledgerPageSize);
 
   return <div className="page">
     <PageTitle
@@ -10214,25 +10321,33 @@ function PaymentsPage({ payments, overdue, setModal, deletePayment, members = []
     </section>
 
     <section className="panel">
-      <PanelHeader title="Pending member payments" subtitle="Members with an outstanding balance, including members added with no initial payment." />
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>Member</th><th>Plan</th><th>Membership amount</th><th>Paid</th><th>Outstanding due</th><th>Action</th></tr></thead>
-          <tbody>
-            {members.filter((member) => Number(member.due || 0) > 0).sort((a, b) => Number(b.due || 0) - Number(a.due || 0)).map((member) => (
-              <tr key={`due-${member.id}`}>
-                <td><strong>{member.name || 'Member'}</strong><div className="small-muted">{member.id}{member.phone ? ` · ${member.phone}` : ''}</div></td>
-                <td>{member.plan || 'Membership'}</td>
-                <td>₹{Number(member.amount || 0).toLocaleString('en-IN')}</td>
-                <td>₹{Number(member.paid || 0).toLocaleString('en-IN')}</td>
-                <td><strong className="danger-text">₹{Number(member.due || 0).toLocaleString('en-IN')}</strong></td>
-                <td><button className="btn btn-secondary btn-sm" onClick={() => setModal({ type: 'invoiceOptions', member, payment: null })}>View invoice</button></td>
-              </tr>
-            ))}
-            {!members.some((member) => Number(member.due || 0) > 0) && <tr><td colSpan="6"><EmptyState title="No pending member payments" text="Members with an outstanding balance will appear here." /></td></tr>}
-          </tbody>
-        </table>
+      <div className="panel-header" style={{cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}} onClick={() => setPendingExpanded((value) => !value)} role="button" tabIndex={0} aria-expanded={pendingExpanded} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPendingExpanded((value) => !value); } }}>
+        <div>
+          <PanelHeader title="Pending member payments" subtitle={`${pendingMembers.length} members with an outstanding balance, including members added with no initial payment.`} />
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); setPendingExpanded((value) => !value); }} aria-label={pendingExpanded ? 'Collapse pending member payments' : 'Expand pending member payments'}>{pendingExpanded ? <ChevronUp size={16}/> : <ChevronDown size={16}/>} {pendingExpanded ? 'Collapse' : 'Expand'}</button>
       </div>
+      {pendingExpanded && <>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Member</th><th>Plan</th><th>Membership amount</th><th>Paid</th><th>Outstanding due</th><th>Action</th></tr></thead>
+            <tbody>
+              {pagedPendingMembers.map((member) => (
+                <tr key={`due-${member.id}`}>
+                  <td><strong>{member.name || 'Member'}</strong><div className="small-muted">{member.id}{member.phone ? ` · ${member.phone}` : ''}</div></td>
+                  <td>{member.plan || 'Membership'}</td>
+                  <td>₹{Number(member.amount || 0).toLocaleString('en-IN')}</td>
+                  <td>₹{Number(member.paid || 0).toLocaleString('en-IN')}</td>
+                  <td><strong className="danger-text">₹{Number(member.due || 0).toLocaleString('en-IN')}</strong></td>
+                  <td><button className="btn btn-secondary btn-sm" onClick={() => setModal({ type: 'invoiceOptions', member, payment: null })}>View invoice</button></td>
+                </tr>
+              ))}
+              {!pendingMembers.length && <tr><td colSpan="6"><EmptyState title="No pending member payments" text="Members with an outstanding balance will appear here." /></td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <TablePagination total={pendingMembers.length} page={pendingPage} pageSize={pendingPageSize} onPageChange={setPendingPage} onPageSizeChange={(n) => { setPendingPageSize(n); setPendingPage(1); }} label="pending payments" />
+      </>}
     </section>
 
     <section className="panel">
@@ -10252,7 +10367,7 @@ function PaymentsPage({ payments, overdue, setModal, deletePayment, members = []
         <table>
           <thead><tr><th>Payment ID</th><th>Member</th><th>Date</th><th>Type</th><th>Mode</th><th>Amount</th><th></th></tr></thead>
           <tbody>
-            {filteredPayments.map((payment) => <tr key={payment.id}>
+            {pagedPayments.map((payment) => <tr key={payment.id}>
               <td><strong>{payment.id}</strong></td>
               <td>{payment.member}</td>
               <td>{formatDate(payment.date)}</td>
@@ -10265,6 +10380,7 @@ function PaymentsPage({ payments, overdue, setModal, deletePayment, members = []
           </tbody>
         </table>
       </div>
+      <TablePagination total={filteredPayments.length} page={ledgerPage} pageSize={ledgerPageSize} onPageChange={setLedgerPage} onPageSizeChange={(n) => { setLedgerPageSize(n); setLedgerPage(1); }} label="payments" />
     </section>
   </div>;
 }
@@ -10273,6 +10389,10 @@ function MembershipsPage({ members, data, setModal, planPrices, setData, setToas
   const [renewingMember, setRenewingMember] = useState(null);
   const [planFilter, setPlanFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [membershipPage, setMembershipPage] = useState(1);
+  const [membershipPageSize, setMembershipPageSize] = useState(20);
+  const [membershipSortDirection, setMembershipSortDirection] = useState('asc');
   const [editingPrices, setEditingPrices] = useState(false);
   const [draftPrices, setDraftPrices] = useState(planPrices);
 
@@ -10287,11 +10407,20 @@ function MembershipsPage({ members, data, setModal, planPrices, setData, setToas
     expired: members.filter((m) => getMembershipStatus(m.expiry) === 'Expired').length,
   }), [members]);
 
-  const filteredMembers = members.filter((member) => {
+  // Keep membership rows in the same Member ID order as the Members page.
+  const sortedMembers = [...members].sort((a, b) => membershipSortDirection === 'asc' ? compareMemberIds(a, b) : compareMemberIds(b, a));
+  const filteredMembers = sortedMembers.filter((member) => {
     const status = getMembershipStatus(member.expiry);
-    return (planFilter === 'All' || member.plan === planFilter) &&
+    const query = memberSearch.trim().toLowerCase();
+    const matchesSearch = !query || [
+      member.name, member.id, member.memberCode, member.phone, member.mobile,
+      member.contact, member.contactNo, member.phoneNumber,
+    ].some((value) => String(value || '').toLowerCase().includes(query));
+    return matchesSearch &&
+      (planFilter === 'All' || member.plan === planFilter) &&
       (statusFilter === 'All' || status === statusFilter);
   });
+  const pagedMemberships = filteredMembers.slice((membershipPage - 1) * membershipPageSize, membershipPage * membershipPageSize);
 
   const savePrices = async () => {
     const cleaned = {};
@@ -10390,17 +10519,22 @@ function MembershipsPage({ members, data, setModal, planPrices, setData, setToas
           <div className="panel-title"><div className="panel-icon"><Users size={17} /></div><div><h3>Member memberships</h3><span>Track active, expiring and expired memberships.</span></div></div>
         </div>
         <div className="membership-filters">
+          <label className="membership-search" style={{position:'relative',display:'flex',alignItems:'center',minWidth:220,flex:'1 1 240px'}}>
+            <Search size={16} style={{position:'absolute',left:12,color:'#8792a5',pointerEvents:'none'}}/>
+            <input type="search" value={memberSearch} onChange={(e) => setMemberSearch(e.target.value)} placeholder="Search member name, ID or phone" aria-label="Search memberships by member name, ID or phone" style={{width:'100%',height:42,padding:'0 12px 0 36px',border:'1px solid #e1e6ef',borderRadius:11,background:'#fff',color:'#26344c',font:'inherit',fontSize:13,outline:'none'}}/>
+          </label>
           <select value={planFilter} onChange={(e) => setPlanFilter(e.target.value)}>
             <option value="All">All plans</option>
             {MEMBERSHIP_PLANS.map((plan) => <option key={plan.name} value={plan.name}>{plan.name}</option>)}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+          <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setMembershipPage(1); }}>
             <option value="All">All status</option><option value="Active">Active</option><option value="Expiring">Expiring</option><option value="Expired">Expired</option>
           </select>
+          <button type="button" onClick={() => { setMembershipSortDirection(value => value === 'asc' ? 'desc' : 'asc'); setMembershipPage(1); }} title={membershipSortDirection === 'asc' ? 'Ascending Member ID (click for descending)' : 'Descending Member ID (click for ascending)'} aria-label={membershipSortDirection === 'asc' ? 'Switch to descending Member ID order' : 'Switch to ascending Member ID order'} style={{width:42,height:42,display:'inline-flex',alignItems:'center',justifyContent:'center',borderRadius:12,border:'1px solid #cbd5ff',background:membershipSortDirection === 'asc'?'linear-gradient(135deg,#e8f1ff,#e8fff8)':'linear-gradient(135deg,#fff0e8,#f2eaff)',color:membershipSortDirection === 'asc'?'#2563a8':'#7c3aed',boxShadow:'0 3px 10px rgba(65,80,150,.10)',cursor:'pointer',flexShrink:0}}>{membershipSortDirection === 'asc' ? <ArrowUp size={20} strokeWidth={2.8}/> : <ArrowDown size={20} strokeWidth={2.8}/>}</button>
           <PrintIconButton label="Print filtered memberships" onClick={() => printProfessionalReport({
             gymName: data?.settings?.gymName || 'Preface Fitness', title: 'Membership Register',
-            subtitle: 'Membership list based on the plan and status filters currently applied',
-            meta: [`Plan: ${planFilter}`, `Status: ${statusFilter}`, `Records: ${filteredMembers.length}`, `Generated: ${formatDate(today)}`],
+            subtitle: 'Membership list based on the search, plan and status filters currently applied',
+            meta: [`Search: ${memberSearch || 'All members'}`, `Plan: ${planFilter}`, `Status: ${statusFilter}`, `Records: ${filteredMembers.length}`, `Generated: ${formatDate(today)}`],
             columns: ['Member ID', 'Member name', 'Plan', 'Start date', 'Expiry date', 'Days remaining', 'Due', 'Status'],
             rows: filteredMembers.map(m => { const days = getDaysRemaining(m.expiry); return [m.memberCode || m.id, m.name, m.plan || '—', formatDate(m.start), formatDate(m.expiry), days < 0 ? `${Math.abs(days)} overdue` : `${days} days`, `₹${Number(m.due || 0).toLocaleString('en-IN')}`, getMembershipStatus(m.expiry)]; }),
           })} />
@@ -10411,7 +10545,7 @@ function MembershipsPage({ members, data, setModal, planPrices, setData, setToas
         <table className="memberships-list-table">
           <thead><tr><th>Member</th><th>Plan</th><th>Start</th><th>Expiry</th><th>Remaining</th><th>Due</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            {filteredMembers.map((member) => {
+            {pagedMemberships.map((member) => {
               const days = getDaysRemaining(member.expiry);
               const status = getMembershipStatus(member.expiry);
               return <tr key={member.id}>
@@ -10435,6 +10569,7 @@ function MembershipsPage({ members, data, setModal, planPrices, setData, setToas
           </tbody>
         </table>
       </div>
+      <TablePagination total={filteredMembers.length} page={membershipPage} pageSize={membershipPageSize} onPageChange={setMembershipPage} onPageSizeChange={(n) => { setMembershipPageSize(n); setMembershipPage(1); }} label="memberships" />
     </section>
 
     {renewingMember && (
@@ -10544,7 +10679,40 @@ function printProfessionalReport({ gymName = 'Preface Fitness', title, subtitle 
   openPrintWindow(`${gymName} - ${title}`, html);
 }
 
-function ExpenseManagerPage({ expenses = [], setData, setToast }) {
+function openPrefaceBrandedPrint({ title, subtitle, settings = {}, headers = [], rows = [], summary = [], period = '', orientation = 'landscape' }) {
+  const gymName = String(settings?.gymName || settings?.businessName || 'Preface Fitness');
+  const logoUrl = new URL(LOGO_URL, window.location.href).href;
+  const esc = (value) => String(value ?? '—').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  const headerHtml = headers.map((item) => `<th>${esc(item)}</th>`).join('');
+  const bodyHtml = rows.length
+    ? rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td class="empty" colspan="${Math.max(headers.length, 1)}">No records found for the selected filters.</td></tr>`;
+  const summaryHtml = summary.map((item) => `<div class="summary-item"><span>${esc(item.label)}</span><strong>${esc(item.value)}</strong></div>`).join('');
+  const win = window.open('', '_blank', 'width=1100,height=850');
+  if (!win) { alert('Please allow pop-ups to print this report.'); return; }
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(gymName)} - ${esc(title)}</title><style>
+    @page{size:A4 ${orientation};margin:12mm}
+    *{box-sizing:border-box;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+    html,body{margin:0;padding:0;background:#fff;color:#1b2940;font-family:Arial,Helvetica,sans-serif}
+    body{font-size:11px;line-height:1.45}
+    .sheet{position:relative;isolation:isolate;max-width:1200px;margin:0 auto;min-height:260mm;background:#fff;overflow:hidden}
+    .watermark{position:fixed;z-index:-1;inset:0;pointer-events:none;overflow:hidden;opacity:.055}
+    .watermark:before,.watermark:after{content:"";position:absolute;border:22px solid #159b91;border-radius:50%;width:390px;height:390px;right:-155px;top:115px}
+    .watermark:after{width:250px;height:250px;right:-70px;top:185px;border-width:14px;border-color:#344d91}
+    .watermark-word{position:absolute;left:50%;top:54%;transform:translate(-50%,-50%) rotate(-28deg);font-size:64px;font-weight:950;letter-spacing:9px;color:#1b4b70;white-space:nowrap;opacity:.35}
+    .brandbar{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 18px;border:1px solid #dce6ef;border-bottom:4px solid #159b91;border-radius:13px;background:linear-gradient(110deg,#f4f8fd,#eef8f7)}
+    .brand{display:flex;align-items:center;gap:13px;min-width:0}.logo{width:54px;height:54px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid #e2e8f0;padding:3px}.gym{font-size:22px;font-weight:950;letter-spacing:.1px;color:#172d4a}.tag{margin-top:3px;color:#168b83;font-size:8px;font-weight:900;letter-spacing:2px;text-transform:uppercase}
+    .report-mark{text-align:right;color:#748197;font-size:9px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase}.report-mark strong{display:block;color:#203d63;font-size:19px;letter-spacing:0;margin-top:3px;text-transform:none}
+    .intro{display:flex;justify-content:space-between;gap:16px;align-items:flex-end;margin:21px 2px 13px}.intro h1{margin:0;color:#172d4a;font-size:23px;line-height:1.15}.intro p{margin:5px 0 0;color:#758197;font-size:11px}.period{padding:7px 10px;border:1px solid #dce8ed;border-radius:8px;background:#f7fbfc;color:#52647a;font-size:9px;font-weight:800;white-space:nowrap}
+    .summary{display:grid;grid-template-columns:repeat(${Math.max(1, Math.min(summary.length || 1, 4))},minmax(0,1fr));gap:9px;margin:14px 0 16px}.summary-item{padding:10px 12px;border:1px solid #dfe8ef;border-top:3px solid #159b91;border-radius:9px;background:#fbfdff}.summary-item span{display:block;color:#78869a;font-size:8px;font-weight:800;text-transform:uppercase;letter-spacing:.7px}.summary-item strong{display:block;margin-top:4px;color:#1b3555;font-size:16px;font-weight:900}
+    .table-wrap{position:relative;border:1px solid #d8e2ed;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.94)}table{width:100%;border-collapse:collapse;table-layout:auto;font-size:10px}thead{display:table-header-group}th{padding:10px 9px;background:#263f83;color:#fff;text-align:left;font-size:8px;font-weight:900;letter-spacing:.8px;text-transform:uppercase}td{padding:10px 9px;border-bottom:1px solid #e7edf3;color:#35465d;vertical-align:top;overflow-wrap:anywhere}tbody tr:nth-child(even) td{background:rgba(246,249,253,.95)}tbody tr{break-inside:avoid;page-break-inside:avoid}tbody tr:last-child td{border-bottom:0}.empty{text-align:center;padding:25px;color:#8793a4}
+    .footer{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding:10px 2px;border-top:1px solid #dce5ed;color:#8390a2;font-size:8px;font-weight:800;letter-spacing:.7px}.footer strong{color:#168b83}
+    @media print{html,body{background:#fff!important}.sheet{max-width:none;min-height:0;overflow:visible}.brandbar,.summary-item,.table-wrap{break-inside:avoid}.intro{break-after:avoid}.footer{break-inside:avoid}}
+  </style></head><body><main class="sheet"><div class="watermark"><div class="watermark-word">PREFACE FITNESS</div></div><header class="brandbar"><div class="brand"><img class="logo" src="${esc(logoUrl)}" alt="Preface Fitness logo"><div><div class="gym">${esc(gymName)}</div><div class="tag">Fitness · Strength · Wellness</div></div></div><div class="report-mark">Official report<strong>${esc(title)}</strong></div></header><section class="intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${period ? `<div class="period">${esc(period)}</div>` : ''}</section>${summaryHtml ? `<section class="summary">${summaryHtml}</section>` : ''}<div class="table-wrap"><table><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div><footer class="footer"><span>${esc(gymName.toUpperCase())} · OFFICIAL RECORD</span><strong>CONSISTENCY · COMMITMENT · PROGRESS</strong><span>Generated ${esc(new Date().toLocaleDateString('en-IN'))}</span></footer></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),450));</script></body></html>`);
+  win.document.close();
+}
+
+function ExpenseManagerPage({ expenses = [], setData, setToast, settings = {} }) {
   const [form, setForm] = useState({ date: today, category: '', amount: '', mode: 'Cash', recipient: '', description: '' });
   const [filters, setFilters] = useState({ from: '', to: '', recipient: '', category: '', search: '' });
   const [editing, setEditing] = useState('');
@@ -10558,6 +10726,16 @@ function ExpenseManagerPage({ expenses = [], setData, setToast }) {
   const remove = async (e) => { if(!window.confirm(`Delete expense ${e.category} — ${money(e.amount)}?`)) return; try{await deleteRecord('expense_records',e.cloudId||e.id);setData(old=>({...old,expenses:(old.expenses||[]).filter(x=>x.id!==e.id)}));setToast('Expense deleted.');}catch(error){setToast(error.message||'Unable to delete expense.');} };
   const exportCsv = () => { const rows=[['Date','Type','Amount','Mode','Recipient','Remarks'],...filtered.map(e=>[e.date,e.category,e.amount,e.mode,e.recipient,e.description])]; const csv=rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n'); const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='preface-expenses.csv';a.click();URL.revokeObjectURL(a.href); };
   const total=filtered.reduce((s,e)=>s+Number(e.amount||0),0);
+  const printReport = () => openPrefaceBrandedPrint({
+    title: 'Expense Manager',
+    subtitle: 'Expense history report with the currently applied filters.',
+    settings,
+    headers: ['Date', 'Expense type', 'Amount', 'Payment mode', 'Recipient', 'Description', 'Recorded by'],
+    rows: filtered.map((e) => [formatDate(e.date), e.category, money(e.amount), e.mode, e.recipient || '—', e.description || '—', 'Staff']),
+    summary: [{ label: 'Total expenses', value: money(total) }, { label: 'Expense records', value: String(filtered.length) }],
+    period: `${filters.from ? formatDate(filters.from) : 'All dates'} — ${filters.to ? formatDate(filters.to) : 'Present'}`,
+    orientation: 'landscape',
+  });
   return <div className="page-stack"><style>{`.pf-expense-form,.pf-expense-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:16px}.pf-expense-form label,.pf-expense-filters label{display:flex;flex-direction:column;gap:7px;font-weight:650;color:#26344b}.pf-expense-form input,.pf-expense-form select,.pf-expense-filters input,.pf-expense-filters select{min-width:0;width:100%;height:44px;border:1px solid #d6dce5;border-radius:8px;padding:0 12px;background:#fff;color:#17243b}.pf-expense-form .wide{grid-column:span 3}.pf-form-actions,.pf-table-actions{display:flex;gap:10px;align-items:center;padding:0 16px 16px}.pf-form-actions{grid-column:1/-1;justify-content:flex-end}.pf-table-actions{padding-top:0}.pf-birthday-alert{position:relative;z-index:1000;display:flex;justify-content:space-between;align-items:center;gap:16px;margin:12px 14px;padding:13px 18px;border:1px solid #f3c86b;border-radius:12px;background:#fff8df;color:#6b4700;box-shadow:0 8px 24px #8a6b241a}.pf-birthday-alert div{display:flex;flex-direction:column;gap:3px}.pf-birthday-alert button{border:0;background:transparent;cursor:pointer;color:inherit}
   .pf-premium-table-wrap{overflow:auto;border:1px solid #e4e9f2;border-radius:16px;background:rgba(255,255,255,.88);box-shadow:0 10px 28px rgba(33,48,84,.06);margin:10px 16px 18px}
   .pf-premium-table{width:100%;min-width:680px;border-collapse:separate;border-spacing:0;font-size:13px}
@@ -10573,7 +10751,10 @@ function ExpenseManagerPage({ expenses = [], setData, setToast }) {
   .pf-expense-total{display:inline-flex;align-items:center;padding:9px 14px;border:1px solid #dcebe5;border-radius:12px;background:#f0faf5;color:#13734f;font-size:15px;font-weight:900}
   .pf-expense-form,.pf-expense-filters{gap:16px}.pf-expense-form label,.pf-expense-filters label{font-size:13px;font-weight:750;color:#34415b}.pf-expense-form input,.pf-expense-form select,.pf-expense-filters input,.pf-expense-filters select{border-radius:11px;box-shadow:0 2px 5px rgba(28,43,74,.025)}
   .pf-table-actions{padding:4px 16px 16px}.pf-table-actions .btn{border-radius:10px;font-weight:800}
-  @media(max-width:850px){.pf-expense-form,.pf-expense-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-expense-form .wide{grid-column:span 2}}@media(max-width:520px){.pf-expense-form,.pf-expense-filters{grid-template-columns:1fr}.pf-expense-form .wide{grid-column:auto}}`}</style><PageTitle title="Expense Manager" subtitle="Record every expense and track business spending."/><section className="panel-card"><div className="panel-heading"><h2>{editing?'Edit expense':'Add expense'}</h2></div><form onSubmit={save} className="pf-expense-form"><label>Date<input type="date" value={form.date} onChange={e=>setField('date',e.target.value)} required/></label><label>Type of expense<input value={form.category} onChange={e=>setField('category',e.target.value)} placeholder="Enter Category" required/></label><label>Amount paid<input type="number" min="0.01" step="0.01" value={form.amount} onChange={e=>setField('amount',e.target.value)} placeholder="Enter Amount Paid" required/></label><label>Payment Mode<select value={form.mode} onChange={e=>setField('mode',e.target.value)}>{['Cash','UPI','Card','Bank Transfer','Cheque','Reward point','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>Recipient name<input value={form.recipient} onChange={e=>setField('recipient',e.target.value)} placeholder="Enter Recipient Name"/></label><label className="wide">Description<input value={form.description} onChange={e=>setField('description',e.target.value)} placeholder="Enter Description"/></label><div className="pf-form-actions"><button className="btn btn-primary" disabled={busy}>{busy?'Saving…':editing?'Update expense':'＋ Add expense'}</button>{editing&&<button type="button" className="btn btn-secondary" onClick={reset}>Cancel</button>}</div></form></section><section className="panel-card"><div className="panel-heading"><h2>Expense(s) history</h2><strong>Total: {money(total)}</strong></div><div className="pf-expense-filters"><label>From<input type="date" value={filters.from} onChange={e=>setFilters(x=>({...x,from:e.target.value}))}/></label><label>To<input type="date" value={filters.to} onChange={e=>setFilters(x=>({...x,to:e.target.value}))}/></label><label>Recipient name<input value={filters.recipient} onChange={e=>setFilters(x=>({...x,recipient:e.target.value}))} placeholder="Recipient name"/></label><label>Type of expense<input value={filters.category} onChange={e=>setFilters(x=>({...x,category:e.target.value}))} placeholder="Type of expense"/></label><label>Search<input value={filters.search} onChange={e=>setFilters(x=>({...x,search:e.target.value}))} placeholder="Search"/></label></div><div className="pf-table-actions"><button className="btn btn-secondary" onClick={exportCsv}>Excel / CSV</button><button className="btn btn-secondary" onClick={()=>window.print()}>Print</button></div><div className="pf-premium-table-wrap"><table className="pf-premium-table"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Mode</th><th>Remarks</th><th>By</th><th>Action</th></tr></thead><tbody>{filtered.length?filtered.map(e=><tr key={e.id}><td>{formatDate(e.date)}</td><td><span className="pf-type-pill">{e.category}</span></td><td className="pf-amount-cell">{money(e.amount)}</td><td>{e.mode}</td><td>{[e.recipient,e.description].filter(Boolean).join(' · ')||'—'}</td><td>Staff</td><td><button className="btn btn-sm btn-secondary" onClick={()=>edit(e)}>Edit</button> <button className="btn btn-sm btn-danger" onClick={()=>remove(e)}>Delete</button></td></tr>):<tr><td className="pf-empty-cell" colSpan="7">No expenses found for these filters.</td></tr>}</tbody></table></div></section></div>;
+  @media(max-width:850px){.pf-expense-form,.pf-expense-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-expense-form .wide{grid-column:span 2}}@media(max-width:520px){.pf-expense-form,.pf-expense-filters{grid-template-columns:1fr}.pf-expense-form .wide{grid-column:auto}}`}</style><PageTitle title="Expense Manager" subtitle="Record every expense and track business spending."/><section className="panel-card"><div className="panel-heading"><h2>{editing?'Edit expense':'Add expense'}</h2></div><form onSubmit={save} className="pf-expense-form"><label>Date<input type="date" value={form.date} onChange={e=>setField('date',e.target.value)} required/></label><label>Type of expense<input value={form.category} onChange={e=>setField('category',e.target.value)} placeholder="Enter Category" required/></label><label>Amount paid<input type="number" min="0.01" step="0.01" value={form.amount} onChange={e=>setField('amount',e.target.value)} placeholder="Enter Amount Paid" required/></label><label>Payment Mode<select value={form.mode} onChange={e=>setField('mode',e.target.value)}>{['Cash','UPI','Card','Bank Transfer','Cheque','Reward point','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>Recipient name<input value={form.recipient} onChange={e=>setField('recipient',e.target.value)} placeholder="Enter Recipient Name"/></label><label className="wide">Description<input value={form.description} onChange={e=>setField('description',e.target.value)} placeholder="Enter Description"/></label><div className="pf-form-actions"><button className="btn btn-primary" disabled={busy}>{busy?'Saving…':editing?'Update expense':'＋ Add expense'}</button>{editing&&<button type="button" className="btn btn-secondary" onClick={reset}>Cancel</button>}</div></form></section><section className="panel-card"><div className="panel-heading"><h2>Expense(s) history</h2><strong>Total: {money(total)}</strong></div><div className="pf-expense-filters"><label>From<input type="date" value={filters.from} onChange={e=>setFilters(x=>({...x,from:e.target.value}))}/></label><label>To<input type="date" value={filters.to} onChange={e=>setFilters(x=>({...x,to:e.target.value}))}/></label><label>Recipient name<input value={filters.recipient} onChange={e=>setFilters(x=>({...x,recipient:e.target.value}))} placeholder="Recipient name"/></label><label>Type of expense<input value={filters.category} onChange={e=>setFilters(x=>({...x,category:e.target.value}))} placeholder="Type of expense"/></label><label>Search<input value={filters.search} onChange={e=>setFilters(x=>({...x,search:e.target.value}))} placeholder="Search"/></label></div><div className="pf-table-actions pf-icon-actions">
+        <button type="button" onClick={exportCsv} title="Export to Excel / CSV" aria-label="Export to Excel / CSV" style={{width:42,height:42,minWidth:42,display:'inline-grid',placeItems:'center',padding:0,border:'1px solid #b9e8d5',borderRadius:12,background:'linear-gradient(145deg,#effdf6,#d9f7e8)',color:'#149568',cursor:'pointer',boxShadow:'0 3px 0 #b9e8d5,0 6px 13px rgba(20,149,104,.10)'}}><FileDown size={19} strokeWidth={2.3}/></button>
+        <button type="button" onClick={printReport} title="Print report" aria-label="Print report" style={{width:42,height:42,minWidth:42,display:'inline-grid',placeItems:'center',padding:0,border:'1px solid #c9c0fb',borderRadius:12,background:'linear-gradient(145deg,#f5f2ff,#e7e2ff)',color:'#7052d8',cursor:'pointer',boxShadow:'0 3px 0 #c9c0fb,0 6px 13px rgba(112,82,216,.11)'}}><Printer size={19} strokeWidth={2.3}/></button>
+      </div><div className="pf-premium-table-wrap"><table className="pf-premium-table"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Mode</th><th>Remarks</th><th>By</th><th>Action</th></tr></thead><tbody>{filtered.length?filtered.map(e=><tr key={e.id}><td>{formatDate(e.date)}</td><td><span className="pf-type-pill">{e.category}</span></td><td className="pf-amount-cell">{money(e.amount)}</td><td>{e.mode}</td><td>{[e.recipient,e.description].filter(Boolean).join(' · ')||'—'}</td><td>Staff</td><td><button className="btn btn-sm btn-secondary" onClick={()=>edit(e)}>Edit</button> <button className="btn btn-sm btn-danger" onClick={()=>remove(e)}>Delete</button></td></tr>):<tr><td className="pf-empty-cell" colSpan="7">No expenses found for these filters.</td></tr>}</tbody></table></div></section></div>;
 }
 
 function parseProfileDate(value) {
@@ -10587,7 +10768,7 @@ function parseProfileDate(value) {
   return '';
 }
 
-function BirthdaysAnniversariesPage({ members = [] }) {
+function BirthdaysAnniversariesPage({ members = [], settings = {} }) {
   const [from,setFrom]=useState(today);
   const [to,setTo]=useState(today);
   const [kind,setKind]=useState('All');
@@ -10624,23 +10805,55 @@ function BirthdaysAnniversariesPage({ members = [] }) {
     const csv=rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='birthdays-anniversaries.csv';a.click();URL.revokeObjectURL(a.href);
   };
+  const printReport=()=>openPrefaceBrandedPrint({
+    title: 'Birthdays & Anniversaries',
+    subtitle: 'Member birthdays and membership anniversaries from profile dates.',
+    settings,
+    headers: ['Date', 'Celebration', 'Member name', 'Contact number'],
+    rows: filtered.map((x)=>[formatDate(x.date), x.type, x.member.name, x.member.phone || '—']),
+    summary: [{ label: 'Celebrations', value: String(filtered.length) }, { label: 'Birthdays', value: String(filtered.filter(x=>x.type==='Birthday').length) }, { label: 'Membership anniversaries', value: String(filtered.filter(x=>x.type==='Membership Anniversary').length) }],
+    period: `${formatDate(from)} — ${formatDate(to)} · ${kind}`,
+    orientation: 'portrait',
+  });
   return <div className="page-stack">
     <PageTitle title="Birthdays & Anniversaries" subtitle="Member birthdays and membership anniversaries from profile dates."/>
     <section className="panel-card pf-celebrations-card">
-      <div className="pf-expense-filters">
-        <label>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
-        <label>To<input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
-        <label>Celebration<select value={kind} onChange={e=>setKind(e.target.value)}><option>All</option><option>Birthday</option><option>Membership Anniversary</option></select></label>
-        <label>Search<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name or contact"/></label>
+      <div className="pf-celebration-filters">
+        <label className="pf-celebration-filter">
+          <span className="pf-filter-label"><CalendarDays size={15}/> From date</span>
+          <input type="date" value={from} onChange={e=>setFrom(e.target.value)}/>
+        </label>
+        <label className="pf-celebration-filter">
+          <span className="pf-filter-label"><CalendarDays size={15}/> To date</span>
+          <input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/>
+        </label>
+        <label className="pf-celebration-filter">
+          <span className="pf-filter-label"><CalendarDays size={15}/> Celebration type</span>
+          <select value={kind} onChange={e=>setKind(e.target.value)}>
+            <option>All</option><option>Birthday</option><option>Membership Anniversary</option>
+          </select>
+        </label>
+        <label className="pf-celebration-filter pf-celebration-search">
+          <span className="pf-filter-label"><Search size={15}/> Search members</span>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name or contact number"/>
+        </label>
       </div>
-      <div className="pf-table-actions"><button className="btn btn-secondary" onClick={exportCsv}>Excel / CSV</button><button className="btn btn-secondary" onClick={()=>window.print()}>Print</button></div>
+      <div className="pf-table-actions pf-icon-actions">
+        <button type="button" onClick={exportCsv} title="Export to Excel / CSV" aria-label="Export to Excel / CSV" style={{width:42,height:42,minWidth:42,display:'inline-grid',placeItems:'center',padding:0,border:'1px solid #b9e8d5',borderRadius:12,background:'linear-gradient(145deg,#effdf6,#d9f7e8)',color:'#149568',cursor:'pointer',boxShadow:'0 3px 0 #b9e8d5,0 6px 13px rgba(20,149,104,.10)'}}><FileDown size={19} strokeWidth={2.3}/></button>
+        <button type="button" onClick={printReport} title="Print report" aria-label="Print report" style={{width:42,height:42,minWidth:42,display:'inline-grid',placeItems:'center',padding:0,border:'1px solid #c9c0fb',borderRadius:12,background:'linear-gradient(145deg,#f5f2ff,#e7e2ff)',color:'#7052d8',cursor:'pointer',boxShadow:'0 3px 0 #c9c0fb,0 6px 13px rgba(112,82,216,.11)'}}><Printer size={19} strokeWidth={2.3}/></button>
+      </div>
       <div className="pf-premium-table-wrap pf-celebrations-table-wrap">
         <table className="pf-premium-table pf-celebrations-table">
           <thead><tr><th>Date</th><th>Celebration</th><th>Member</th><th>Contact Number</th></tr></thead>
           <tbody>{filtered.length?filtered.map((x,i)=><tr key={`${x.member.id}-${x.type}-${x.date}-${i}`}>
             <td><strong>{formatDate(x.date)}</strong></td>
             <td><span className={`pf-celebration-pill ${x.type==='Birthday'?'birthday':'anniversary'}`}>{x.type}</span></td>
-            <td><div className="pf-celebration-member"><span className="pf-celebration-avatar">{initials(x.member.name||'M')}</span><strong>{x.member.name}</strong></div></td>
+            <td><div className="pf-celebration-member">
+              <span className="pf-celebration-avatar">
+                {x.member.photo ? <img src={x.member.photo} alt="" loading="lazy" onError={e=>{e.currentTarget.style.display='none';}}/> : initials(x.member.name||'M')}
+              </span>
+              <strong>{x.member.name}</strong>
+            </div></td>
             <td>{x.member.phone||'—'}</td>
           </tr>):<tr><td className="pf-empty-cell" colSpan="4">No celebrations found for this date range.</td></tr>}</tbody>
         </table>
@@ -10651,21 +10864,99 @@ function BirthdaysAnniversariesPage({ members = [] }) {
       .pf-premium-table thead th{background:#263f83!important;background-image:none!important}
       .pf-premium-table thead th:nth-child(n){background:#263f83!important}
       .pf-celebrations-card{overflow:hidden}
-      .pf-celebrations-table-wrap{margin:8px 16px 18px;border:1px solid #e0e6f0;border-radius:14px;box-shadow:0 8px 24px rgba(28,45,82,.055)}
-      .pf-celebrations-table{min-width:650px;font-size:14px}
-      .pf-celebrations-table thead th{padding:16px 20px;background:#263f83!important;color:#fff!important;font-size:11px;letter-spacing:.07em}
-      .pf-celebrations-table tbody td{padding:16px 20px;height:62px;border-bottom:1px solid #edf0f5;background:#fff!important;color:#33415b}
-      .pf-celebrations-table tbody tr:nth-child(even) td{background:#f8faff!important}
-      .pf-celebrations-table tbody tr:hover td{background:#f0f4fb!important}
-      .pf-celebrations-table tbody tr:last-child td{border-bottom:0}
-      .pf-celebrations-table .pf-celebration-pill{padding:7px 12px;border:1px solid #e5eaf2;background:#f3f5f9;color:#40516c;font-size:11px}
-      .pf-celebrations-table .pf-celebration-pill.birthday{background:#fff3e8;color:#a45b20;border-color:#f4dfca}
-      .pf-celebrations-table .pf-celebration-pill.anniversary{background:#edf5ff;color:#315f96;border-color:#d9e7f8}
-      .pf-celebration-member{display:flex;align-items:center;gap:11px}
-      .pf-celebration-avatar{width:34px;height:34px;display:grid;place-items:center;flex:0 0 34px;border-radius:50%;background:#edf1f8;color:#31466d;font-size:11px;font-weight:850}
+      .pf-celebration-filters{
+        display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;
+        align-items:end;padding:20px 20px 16px;margin:0 0 4px;
+        background:linear-gradient(135deg,#fbfcff 0%,#f5f7ff 100%);
+        border-bottom:1px solid #e9edf6
+      }
+      .pf-celebration-filter{display:flex;flex-direction:column;gap:8px;min-width:0;
+        color:#475571;font-size:12px;font-weight:800;letter-spacing:.015em}
+      .pf-celebration-filter .pf-filter-label{display:flex;align-items:center;gap:7px;
+        color:#596782;font-size:12px;font-weight:800;line-height:1.2}
+      .pf-celebration-filter .pf-filter-label svg{color:#7258df;stroke-width:2.2;flex:0 0 auto}
+      .pf-celebration-filter input,.pf-celebration-filter select{
+        width:100%;height:48px;min-width:0;padding:0 13px;
+        border:1px solid #dfe4ef;border-radius:11px;background:#fff;color:#24324a;
+        font-size:14px;font-weight:600;box-shadow:0 2px 6px rgba(31,45,80,.035);
+        outline:none;transition:border-color .18s,box-shadow .18s
+      }
+      .pf-celebration-filter input:focus,.pf-celebration-filter select:focus{
+        border-color:#927cf0;box-shadow:0 0 0 3px rgba(114,88,223,.12)
+      }
+      .pf-celebration-filter input::placeholder{color:#9aa4b5;font-weight:500}
+      .pf-celebration-search input{padding-left:14px}
+      .pf-celebrations-card .pf-table-actions{padding:0 20px 16px;gap:9px}
+      .pf-celebrations-card .pf-table-actions .btn{min-height:42px;padding:0 16px;border-radius:11px}
+      /* Match the Expense Manager's premium table layout, with a distinct teal palette */
+      .pf-celebrations-table-wrap{
+        margin:10px 16px 20px!important;
+        border:1px solid #d7e9e6!important;
+        border-radius:18px!important;
+        overflow:auto;
+        background:#fff!important;
+        box-shadow:0 10px 28px rgba(20,92,88,.09)!important;
+      }
+      .pf-celebrations-table{
+        width:100%;
+        min-width:680px;
+        border-collapse:separate!important;
+        border-spacing:0!important;
+        font-size:14px!important;
+      }
+      .pf-celebrations-table thead th{
+        position:sticky;top:0;z-index:1;
+        padding:16px 20px!important;
+        text-align:left!important;
+        white-space:nowrap;
+        background:#176f73!important;
+        background-image:none!important;
+        color:#fff!important;
+        border:0!important;
+        font-size:11px!important;
+        font-weight:850!important;
+        letter-spacing:.06em!important;
+        text-transform:uppercase;
+      }
+      .pf-celebrations-table thead th:first-child{border-top-left-radius:14px}
+      .pf-celebrations-table thead th:last-child{border-top-right-radius:14px}
+      .pf-celebrations-table tbody td{
+        padding:16px 20px!important;
+        height:70px;
+        vertical-align:middle;
+        border:0!important;
+        border-bottom:1px solid #e8f0ef!important;
+        background:#fff!important;
+        color:#334b50!important;
+      }
+      .pf-celebrations-table tbody tr:nth-child(even) td{background:#f5faf9!important}
+      .pf-celebrations-table tbody tr:hover td{background:#eaf5f3!important}
+      .pf-celebrations-table tbody tr:last-child td{border-bottom:0!important}
+      .pf-celebrations-table tbody tr:last-child td:first-child{border-bottom-left-radius:14px}
+      .pf-celebrations-table tbody tr:last-child td:last-child{border-bottom-right-radius:14px}
+      .pf-celebrations-table .pf-celebration-pill{
+        display:inline-flex;align-items:center;
+        padding:6px 11px!important;
+        border:1px solid #dcece9!important;
+        border-radius:999px!important;
+        background:#edf7f5!important;
+        color:#276b68!important;
+        font-size:11px!important;font-weight:850!important;
+      }
+      .pf-celebrations-table .pf-celebration-pill.birthday{background:#fff0e8!important;color:#b65e35!important;border-color:#f4d6c7!important}
+      .pf-celebrations-table .pf-celebration-pill.anniversary{background:#eeeaff!important;color:#6552b4!important;border-color:#ddd5ff!important}
+      .pf-celebration-member{display:flex;align-items:center;gap:12px;min-width:180px}
+      .pf-celebration-avatar{width:40px;height:40px;display:grid;place-items:center;overflow:hidden;flex:0 0 40px;border-radius:50%;background:linear-gradient(145deg,#e1f5ef,#dce7ff);color:#276b68;font-size:11px;font-weight:850;border:2px solid #fff;box-shadow:0 2px 7px rgba(25,92,89,.14)}
+      .pf-celebration-avatar img{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%}
       .pf-celebration-member strong{color:#1e2e49;font-weight:800}
       .pf-celebration-note{margin:0 20px 18px;color:#7b8799;font-size:12px;line-height:1.5}
-      @media(max-width:650px){.pf-celebrations-table thead th,.pf-celebrations-table tbody td{padding:12px 13px}}
+      @media(max-width:900px){.pf-celebration-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}}
+      @media(max-width:560px){
+        .pf-celebration-filters{grid-template-columns:1fr;padding:16px 14px;gap:12px}
+        .pf-celebration-filter input,.pf-celebration-filter select{height:46px}
+        .pf-celebrations-card .pf-table-actions{padding:0 14px 14px}
+        .pf-celebrations-table thead th,.pf-celebrations-table tbody td{padding:12px 13px}
+      }
     `}</style>
   </div>;
 }
@@ -12469,10 +12760,19 @@ function ReportsPage({ data, revenue }) {
   const todayAttendance = attendance.filter((a) => String(a.date || a.attendanceDate || '').slice(0,10) === todayStr).length;
   const [showDetails, setShowDetails] = useState(false);
   const expenseRows = data.expenses || [];
+  // Normalize ISO dates and legacy DD/MM/YYYY or DD-MM-YYYY dates to YYYY-MM-DD
+  // before comparing them with the browser date-picker values.
+  const toPLDate = (value) => {
+    const raw = String(value || '').trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const dmy = raw.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    return '';
+  };
   const dateCandidates = [
-    ...payments.map((p) => String(p.date || p.paymentDate || p.createdAt || '').slice(0, 10)),
-    ...expenseRows.map((e) => String(e.date || e.expense_date || e.createdAt || '').slice(0, 10)),
-  ].filter((d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d)).sort();
+    ...payments.map((p) => toPLDate(p.date || p.paymentDate || p.payment_date || p.createdAt || p.created_at)),
+    ...expenseRows.map((e) => toPLDate(e.date || e.expense_date || e.createdAt || e.created_at)),
+  ].filter(Boolean).sort();
   const defaultPLFrom = dateCandidates[0] || `${new Date().getFullYear()}-01-01`;
   const defaultPLTo = dateCandidates[dateCandidates.length - 1] || new Date().toISOString().slice(0, 10);
   const [plFrom, setPlFrom] = useState(defaultPLFrom);
@@ -12480,11 +12780,11 @@ function ReportsPage({ data, revenue }) {
   const plStart = plFrom <= plTo ? plFrom : plTo;
   const plEnd = plFrom <= plTo ? plTo : plFrom;
   const inPLRange = (value) => {
-    const date = String(value || '').slice(0, 10);
-    return /^\\d{4}-\\d{2}-\\d{2}$/.test(date) && date >= plStart && date <= plEnd;
+    const date = toPLDate(value);
+    return Boolean(date) && date >= plStart && date <= plEnd;
   };
-  const plPayments = payments.filter((p) => inPLRange(p.date || p.paymentDate || p.createdAt));
-  const plExpenses = expenseRows.filter((e) => inPLRange(e.date || e.expense_date || e.createdAt));
+  const plPayments = payments.filter((p) => inPLRange(p.date || p.paymentDate || p.payment_date || p.createdAt || p.created_at));
+  const plExpenses = expenseRows.filter((e) => inPLRange(e.date || e.expense_date || e.createdAt || e.created_at));
   const plIncome = plPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const plExpenseTotal = plExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
   const plNet = plIncome - plExpenseTotal;
@@ -14083,6 +14383,29 @@ createRoot(document.getElementById('root')).render(initialRoute === '#feedback' 
    FINAL NAV SPLIT: sidebar-only items stay out of top navbar
    ========================================================= */
 const TOPBAR_SPACING_FIX_CSS = `
+  /* Compact centered celebration reminder above the top navigation. */
+  @keyframes pfCelebrationPulse {
+    0%, 100% { box-shadow:0 10px 28px rgba(126,91,19,.18); filter:saturate(1); }
+    50% { box-shadow:0 14px 38px rgba(190,135,28,.34); filter:saturate(1.12); }
+  }
+  .vibrant-app-shell .pf-birthday-alert {
+    position:fixed !important;
+    top:14px !important;
+    left:50% !important;
+    right:auto !important;
+    transform:translateX(-50%) !important;
+    width:min(720px, calc(100vw - 36px)) !important;
+    z-index:1000000 !important;
+  }
+  .vibrant-app-shell .pf-birthday-alert strong { color:#714900 !important; }
+  .vibrant-app-shell .pf-birthday-alert span { color:#806020 !important; }
+  @media (max-width:600px) {
+    .vibrant-app-shell .pf-birthday-alert { top:8px !important; width:calc(100vw - 16px) !important; padding:11px 13px !important; font-size:13px !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .vibrant-app-shell .pf-birthday-alert { animation:none !important; }
+  }
+
   /* Definitive topbar spacing fix: keep both navigation rows in normal grid flow. */
   .vibrant-app-shell .vibrant-topbar {
     display:flex !important;
