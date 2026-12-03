@@ -22,6 +22,17 @@ const TABLE_MAP = {
  app_settings:{columns:['id','gym_id','setting_key','setting_value','created_at','updated_at'],json:{setting_value:'setting_value_json'}}
 };
 const JSON_COLUMNS = new Set(['metadata_json','pt_pricing_json','photos_json','assigned_member_ids_json','exercises_json','meals_json','setting_value_json']);
+// Hide Aadhaar from roles that are not explicitly authorized to view it.
+function redactMemberAadhaar(notes){
+ const marker='<!--PREFACE_MEMBER_META:'; const value=String(notes||'');
+ const index=value.lastIndexOf(marker); if(index<0)return value;
+ const end=value.indexOf('-->',index); if(end<0)return value;
+ try{const meta=JSON.parse(value.slice(index+marker.length,end)||'{}');
+  if(meta.gstinAadhaar){const digits=String(meta.gstinAadhaar).replace(/\D/g,'');meta.gstinAadhaar=digits.length===12?`XXXX-XXXX-${digits.slice(-4)}`:'Hidden';}
+  return value.slice(0,index)+marker+JSON.stringify(meta)+value.slice(end);
+ }catch{return value;}
+}
+const CAN_VIEW_FULL_AADHAAR = new Set(['owner','admin','staff']);
 function decodeRow(table,row){ const spec=TABLE_MAP[table]; const out={...row};
  for(const col of JSON_COLUMNS){if(col in out){const key=Object.entries(spec.json||{}).find(([,db])=>db===col)?.[0]||Object.entries(spec.encode||{}).find(([,db])=>db===col)?.[0];if(key){try{out[key]=JSON.parse(out[col]||'null')}catch{out[key]=out[col]};if(key!==col)delete out[col];}}}
  return out; }
@@ -344,7 +355,7 @@ export default {
     const user=await auth(req,env); if(!user) return response({error:'Unauthorized'},401,headers);
     const table=match[1], id=match[2], spec=TABLE_MAP[table]; if(!spec) return response({error:'Unknown table'},404,headers);
     if(req.method==='GET'){
-     if(id){const row=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=? AND gym_id=?`).bind(id,user.gym_id).first();if(!row)return response({error:'Record not found'},404,headers);return response({data:decodeRow(table,row)},200,headers);}
+     if(id){const row=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=? AND gym_id=?`).bind(id,user.gym_id).first();if(!row)return response({error:'Record not found'},404,headers);if(table==='members' && !CAN_VIEW_FULL_AADHAAR.has(user.role)) row.notes=redactMemberAadhaar(row.notes);return response({data:decodeRow(table,row)},200,headers);}
      const limit=Math.min(table==='members'?10:500,Math.max(1,Number(url.searchParams.get('limit')||100)));
      const after=Math.max(0,Number(url.searchParams.get('after')||0));
      // Stable ordering is essential when the client requests subsequent pages.
@@ -360,14 +371,22 @@ export default {
       `SELECT * FROM ${table} WHERE gym_id=? ORDER BY ${orderBy} LIMIT ? OFFSET ?`
      ).bind(user.gym_id,limit,after).all();
      const resultRows=rows.results||[];
-     
+     if(table==='members' && !CAN_VIEW_FULL_AADHAAR.has(user.role)) for(const row of resultRows) row.notes=redactMemberAadhaar(row.notes);
      return response({data:resultRows.map(r=>decodeRow(table,r))},200,headers);
     }
     if(!canWrite(user,table)) return response({error:'Permission denied'},403,headers);
     if(req.method==='POST'||req.method==='PUT'||req.method==='PATCH'){
      const body=await req.json();const rows=Array.isArray(body)?body:[body];if(rows.length>100)return response({error:'Maximum 100 records per batch'},413,headers);
      const stmts=[],ids=[];
-     for(const row of rows){const rid=String(row.id||uid());const safeRow={...row};const encoded=encodeRow(table,{...safeRow,id:rid,gym_id:user.gym_id});encoded.id=rid;encoded.gym_id=user.gym_id;
+     for(const row of rows){const rid=String(row.id||uid());const safeRow={...row};
+      // Trainers and other non-authorized roles cannot overwrite or erase stored Aadhaar metadata.
+      if(table==='members' && !CAN_VIEW_FULL_AADHAAR.has(user.role) && row.id){
+       const existing=await env.DB.prepare('SELECT notes FROM members WHERE id=? AND gym_id=?').bind(rid,user.gym_id).first();
+       if(existing?.notes){const marker='<!--PREFACE_MEMBER_META:';const oldNotes=String(existing.notes);const oldAt=oldNotes.lastIndexOf(marker);const newNotes=String(safeRow.notes||'');const newAt=newNotes.lastIndexOf(marker);
+        if(oldAt>=0){try{const oldMeta=JSON.parse(oldNotes.slice(oldAt+marker.length).split('-->')[0]||'{}');let nextMeta={};if(newAt>=0)nextMeta=JSON.parse(newNotes.slice(newAt+marker.length).split('-->')[0]||'{}');if(oldMeta.gstinAadhaar)nextMeta.gstinAadhaar=oldMeta.gstinAadhaar;const clean=newAt>=0?newNotes.slice(0,newAt).trim():newNotes.trim();safeRow.notes=`${clean}${clean?'\n\n':''}${marker}${JSON.stringify({...nextMeta})}-->`; }catch{safeRow.notes=existing.notes;}}
+       }
+      }
+      const encoded=encodeRow(table,{...safeRow,id:rid,gym_id:user.gym_id});encoded.id=rid;encoded.gym_id=user.gym_id;
       // D1's members.created_at is nullable and has no default. Ensure new member
       // records always receive a timestamp, including writes from older clients.
       if((table==='members' || table==='payments') && !encoded.created_at) encoded.created_at=new Date().toISOString();
