@@ -7030,7 +7030,10 @@ function Dashboard({ activeMembers, expiringMembers, overdue, revenue, data, nav
   const ptCollection = rangePayments
     .filter((payment) => String(payment.type || '').toLowerCase().includes('pt'))
     .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-  const profitLoss = totalCollection - totalExpenses;
+  const allTimeRevenue = (data.payments || []).reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+  const allTimeExpenses = (data.expenses || []).reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+  // Keep the dashboard P&L at zero until the gym records its first expense.
+  const profitLoss = (data.expenses || []).length ? allTimeRevenue - allTimeExpenses : 0;
   const pendingInquiries = data.leads.filter((lead) => !['Converted', 'Closed', 'Lost'].includes(lead.stage)).length;
   const inactiveClients = data.members.filter((member) => getMembershipStatus(member.expiry) === 'Expired').length;
   const profileCreated = data.members.filter((member) => Boolean(member.photo)).length;
@@ -12465,6 +12468,27 @@ function ReportsPage({ data, revenue }) {
   const todayStr = new Date().toISOString().slice(0,10);
   const todayAttendance = attendance.filter((a) => String(a.date || a.attendanceDate || '').slice(0,10) === todayStr).length;
   const [showDetails, setShowDetails] = useState(false);
+  const expenseRows = data.expenses || [];
+  const dateCandidates = [
+    ...payments.map((p) => String(p.date || p.paymentDate || p.createdAt || '').slice(0, 10)),
+    ...expenseRows.map((e) => String(e.date || e.expense_date || e.createdAt || '').slice(0, 10)),
+  ].filter((d) => /^\\d{4}-\\d{2}-\\d{2}$/.test(d)).sort();
+  const defaultPLFrom = dateCandidates[0] || `${new Date().getFullYear()}-01-01`;
+  const defaultPLTo = dateCandidates[dateCandidates.length - 1] || new Date().toISOString().slice(0, 10);
+  const [plFrom, setPlFrom] = useState(defaultPLFrom);
+  const [plTo, setPlTo] = useState(defaultPLTo);
+  const plStart = plFrom <= plTo ? plFrom : plTo;
+  const plEnd = plFrom <= plTo ? plTo : plFrom;
+  const inPLRange = (value) => {
+    const date = String(value || '').slice(0, 10);
+    return /^\\d{4}-\\d{2}-\\d{2}$/.test(date) && date >= plStart && date <= plEnd;
+  };
+  const plPayments = payments.filter((p) => inPLRange(p.date || p.paymentDate || p.createdAt));
+  const plExpenses = expenseRows.filter((e) => inPLRange(e.date || e.expense_date || e.createdAt));
+  const plIncome = plPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const plExpenseTotal = plExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const plNet = plIncome - plExpenseTotal;
+  const printProfitLoss = () => window.print();
 
   return (
     <div className="page report-dashboard">
@@ -12507,6 +12531,21 @@ function ReportsPage({ data, revenue }) {
         .report-dashboard .report-progress-list{display:grid;gap:17px}.report-dashboard .report-progress-top{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#66728b;margin-bottom:7px}.report-dashboard .report-progress-top strong{color:#17233d}.report-dashboard .report-progress-track{height:9px;background:#f0f2f8;border-radius:99px;overflow:hidden}.report-dashboard .report-progress-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#16b98a,#5dd6b2)}
         .report-dashboard .report-ops{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.report-dashboard .report-op{padding:16px;border-radius:15px;background:#f8f9fd;border:1px solid #edf0f7}.report-dashboard .report-op span{display:block;color:var(--rp-muted);font-size:11px;font-weight:800}.report-dashboard .report-op strong{display:block;font-size:23px;margin-top:9px}.report-dashboard .report-op small{font-size:10px;color:#8994aa}
         .report-dashboard .report-detail-toggle{border:0;background:#f2efff;color:#7047ff;font-weight:900;border-radius:10px;padding:9px 12px;cursor:pointer}.report-dashboard .report-details{margin-top:14px;border:1px solid var(--rp-line);border-radius:14px;overflow:hidden}.report-dashboard .report-details-row{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--rp-line);font-size:12px}.report-dashboard .report-details-row:last-child{border-bottom:0}.report-dashboard .report-details-row span{color:var(--rp-muted)}
+        .report-dashboard .pf-pl-range{display:grid;grid-template-columns:repeat(2,minmax(180px,240px));gap:12px;margin:0 0 16px}
+        .report-dashboard .pf-pl-range label{display:grid;gap:6px;color:#66728b;font-size:12px;font-weight:800}
+        .report-dashboard .pf-pl-range input{width:100%;min-height:42px;padding:9px 11px;border:1px solid #e1e6ef;border-radius:10px;background:#fff;color:#17233d;font:inherit}
+        .report-dashboard .pf-pl-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+        .report-dashboard .pf-pl-metrics>div{padding:16px 18px;border:1px solid #e7eaf3;border-radius:14px;background:#fafbfe;min-width:0}
+        .report-dashboard .pf-pl-metrics span{display:block;color:#77839b;font-size:11px;font-weight:800}
+        .report-dashboard .pf-pl-metrics strong{display:block;margin-top:8px;color:#17233d;font-size:clamp(21px,2vw,28px);font-weight:900;letter-spacing:-.5px}
+        .report-dashboard .pf-pl-metrics small{display:block;margin-top:5px;color:#8994aa;font-size:10px}
+        .report-dashboard .pf-pl-metrics>div.positive{background:#effaf5;border-color:#d4f0e2}
+        .report-dashboard .pf-pl-metrics>div.positive strong{color:#13845d}
+        .report-dashboard .pf-pl-metrics>div.negative{background:#fff4f4;border-color:#f5dddd}
+        .report-dashboard .pf-pl-metrics>div.negative strong{color:#c34b5b}
+        .report-dashboard .pf-pl-print-button{width:42px;height:42px;padding:0;display:grid;place-items:center}
+        @media print{.report-dashboard .pf-pl-print-button,.report-dashboard .report-actions,.report-dashboard .pf-pl-range{display:none!important}.report-dashboard .report-card{box-shadow:none!important}}
+        @media(max-width:650px){.report-dashboard .pf-pl-metrics{grid-template-columns:1fr}.report-dashboard .pf-pl-range{grid-template-columns:1fr}}
         @media(max-width:1050px){.report-dashboard .report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-dashboard .report-layout{grid-template-columns:1fr}}
         @media(max-width:560px){.report-dashboard .report-kpis{grid-template-columns:1fr 1fr;gap:9px}.report-dashboard .report-kpi{padding:13px;min-height:115px}.report-dashboard .report-kpi strong{font-size:21px}.report-dashboard .report-card{padding:15px}.report-dashboard .report-chart{gap:5px}.report-dashboard .report-ylabels{min-width:30px;font-size:9px}.report-dashboard .report-bar-label{font-size:9px}.report-dashboard .report-ops{grid-template-columns:1fr 1fr}.report-dashboard .report-donut-row{gap:14px}}
       `}</style>
@@ -12514,6 +12553,21 @@ function ReportsPage({ data, revenue }) {
         <div><div className="report-eyebrow">PREFACE FITNESS · BUSINESS INTELLIGENCE</div><h1>Reports & Analytics</h1><p>Explore your gym's performance with live, interactive insights.</p></div>
         <div className="report-actions">{[{id:'3m',label:'3 months'},{id:'6m',label:'6 months'},{id:'12m',label:'12 months'}].map((p) => <button key={p.id} className={`report-pill ${period===p.id?'active':''}`} onClick={() => setPeriod(p.id)}>{p.label}</button>)}</div>
       </div>
+      <section className="report-card pf-pl-report-card" style={{ marginBottom: 16 }}>
+        <div className="report-card-head">
+          <div><h3>Profit & Loss statement</h3><p>Income received minus expenses paid for the selected date range.</p></div>
+          <button type="button" className="report-pill pf-pl-print-button" onClick={printProfitLoss} title="Print Profit & Loss statement" aria-label="Print Profit & Loss statement"><Printer size={17}/></button>
+        </div>
+        <div className="pf-pl-range">
+          <label>From<input type="date" value={plFrom} max={plTo} onChange={(e) => setPlFrom(e.target.value)}/></label>
+          <label>To<input type="date" value={plTo} min={plFrom} onChange={(e) => setPlTo(e.target.value)}/></label>
+        </div>
+        <div className="pf-pl-metrics">
+          <div><span>Total income received</span><strong>{money(plIncome)}</strong><small>{plPayments.length} payment records</small></div>
+          <div><span>Total expenses</span><strong>{money(plExpenseTotal)}</strong><small>{plExpenses.length} expense records</small></div>
+          <div className={plNet >= 0 ? 'positive' : 'negative'}><span>{plNet >= 0 ? 'Net profit' : 'Net loss'}</span><strong>{money(Math.abs(plNet))}</strong><small>{plNet >= 0 ? 'Income is higher than expenses' : 'Expenses are higher than income'}</small></div>
+        </div>
+      </section>
       <div className="report-kpis">
         <div className="report-kpi" style={{'--kpi-tint':'#d8f8ec','--kpi-color':'#0aa778'}}><div className="report-kpi-top"><span className="report-kpi-icon"><Users size={17}/></span>Total members</div><strong>{members.length}</strong><small>All registered gym members</small></div>
         <div className="report-kpi" style={{'--kpi-tint':'#dff8ed','--kpi-color':'#0aa778'}}><div className="report-kpi-top"><span className="report-kpi-icon"><UserCheck size={17}/></span>Active members</div><strong>{active}</strong><small>{members.length ? Math.round(active/members.length*100) : 0}% of total members</small></div>
