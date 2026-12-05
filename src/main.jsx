@@ -59,6 +59,8 @@ import {
 } from './cloudflareAuth';
 import {
   loadCloudState,
+  exportCloudBackup,
+  restoreCloudBackup,
   insertRecord,
   updateRecord,
   deleteRecord,
@@ -4669,6 +4671,52 @@ function App() {
     event.target.value = '';
   };
 
+  const handleJsonBackupExport = async () => {
+    try {
+      const backup = await exportCloudBackup();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `preface-fitness-complete-backup-${today}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setToast('Complete JSON backup downloaded, including member photos and all business records.');
+    } catch (error) {
+      console.error('JSON backup export failed:', error);
+      setToast(error?.message || 'Could not export JSON backup.');
+    }
+  };
+
+  const handleJsonBackupImport = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const backup = JSON.parse(await file.text());
+      if (backup?.format !== 'preface-fitness-cloud-backup' || !backup?.tables) {
+        throw new Error('This is not a valid complete Preface Fitness JSON backup.');
+      }
+      const counts = backup.counts || {};
+      const total = Object.values(counts).reduce((sum, value) => sum + Number(value || 0), 0);
+      const summary = Object.entries(counts).filter(([, value]) => Number(value) > 0).map(([key, value]) => `${key}: ${value}`).join('\n');
+      const approved = window.confirm(
+        `Restore ${total} record(s) from this JSON backup?\n\n${summary}\n\nThis MERGES the backup into this gym: matching record IDs will be updated and missing records added. Existing records not present in the backup will NOT be deleted. Member photos and metadata will also be restored. Continue?`
+      );
+      if (!approved) return;
+      setToast('Restoring JSON backup… please keep this page open.');
+      const result = await restoreCloudBackup(backup);
+      const restoredSummary = Object.entries(result.restored).filter(([, value]) => value > 0).map(([key, value]) => `${key}: ${value}`).join(', ');
+      setToast(`JSON restore completed: ${result.total} record(s). ${restoredSummary}`);
+      window.setTimeout(() => window.location.reload(), 900);
+    } catch (error) {
+      console.error('JSON backup import failed:', error);
+      setToast(error?.message || 'JSON import failed. No further records were processed.');
+    }
+  };
+
   const deleteMember = async (id) => {
     const member = data.members.find((m) => m.id === id);
     if (!member || !window.confirm(`Delete ${member.name}? This cannot be undone.`)) return;
@@ -5293,7 +5341,7 @@ function App() {
           {active === 'Expense Manager' && <ExpenseManagerPage expenses={data.expenses || []} setData={setData} setToast={setToast} settings={data.settings || {}} />}
           {active === 'Birthdays & Anniversaries' && <BirthdaysAnniversariesPage members={data.members || []} settings={data.settings || {}} />} 
           {active === 'Staff Access' && isOwner && <StaffAccessPage />}
-          {active === 'Settings' && <SettingsPage exportBackup={exportBackup} importBackup={importBackup} onExportExcel={exportMembersExcel} onImportExcel={handleExcelFile} data={data} setData={setData} dbReady={dbReady} resetData={() => {
+          {active === 'Settings' && <SettingsPage exportBackup={exportBackup} importBackup={importBackup} onExportJsonBackup={handleJsonBackupExport} onImportJsonBackup={handleJsonBackupImport} onExportExcel={exportMembersExcel} onImportExcel={handleExcelFile} data={data} setData={setData} dbReady={dbReady} resetData={() => {
             if (window.confirm('Reset the local Preface Fitness database to demo data?')) {
               const auth = data.settings?.auth;
               clearState().then(() => {
@@ -13234,7 +13282,7 @@ function StaffAccessPage() {
   );
 }
 
-function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel, data, setData, dbReady, resetData }) {
+function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel, onExportJsonBackup, onImportJsonBackup, data, setData, dbReady, resetData }) {
   const current = data.settings || {};
   const [form, setForm] = useState({
     gymName: current.gymName || 'Preface Fitness',
@@ -14206,9 +14254,11 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
               <div style={{display:'flex',gap:'10px',flexWrap:'wrap'}}>
                 <button className="btn btn-primary" onClick={onExportExcel}><FileDown size={17}/> Export Excel</button>
                 <label className="btn btn-secondary" style={{cursor:'pointer'}}><FileUp size={17}/> Import Excel<input type="file" accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={onImportExcel} style={{display:'none'}} /></label>
+                <button className="btn btn-primary" onClick={onExportJsonBackup}><FileDown size={17}/> Export JSON</button>
+                <label className="btn btn-secondary" style={{cursor:'pointer'}}><FileUp size={17}/> Import JSON<input type="file" accept="application/json,.json" onChange={onImportJsonBackup} style={{display:'none'}} /></label>
                 <button className="btn btn-danger" onClick={() => { resetData(); showActionFeedback('Demo data reset action completed.'); }}>Reset demo data</button>
               </div>
-              <p style={{fontSize:'13px',color:'#687789',lineHeight:1.6,marginTop:'12px'}}>Required columns: Member Name and Phone. Recommended: Membership Plan, Joining Date, Expiry Date, Membership Amount, Amount Paid and Due Amount. If Membership Plan is blank, the sheet name is used as the plan. Duplicate phone numbers/member IDs and invalid rows are skipped during import.</p>
+              <p style={{fontSize:'13px',color:'#687789',lineHeight:1.6,marginTop:'12px'}}>Excel import/export is for member lists. Complete JSON backup includes members and profile photos, membership plans, payments and invoices, attendance, trainers, PT sessions, progress records, workout and diet plans, leads, communication, feedback, expenses and app settings. JSON restore merges records by their original IDs for this same gym; it updates matching records and adds missing records without deleting other existing records. Keep the backup file secure because it contains personal member information and photos.</p>
             </section>
           </div>
         )}

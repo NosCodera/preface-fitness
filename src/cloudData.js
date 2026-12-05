@@ -190,6 +190,71 @@ async function selectTable(tableName, gymId) {
 }
 
 
+// Complete, tenant-scoped JSON backup. These are the raw Cloudflare rows so
+// member photos, metadata, invoices, PT history and settings are preserved.
+const BACKUP_TABLES = [
+  'membership_plans', 'members', 'leads', 'trainers', 'payments',
+  'attendance', 'pt_sessions', 'progress_records', 'workout_plans',
+  'diet_plans', 'communication_logs', 'feedbacks', 'expense_records',
+  'app_settings',
+];
+
+export async function exportCloudBackup() {
+  const gym = await getCurrentGym();
+  const entries = await Promise.all(
+    BACKUP_TABLES.map(async (table) => [table, await selectTable(table, gym.id)])
+  );
+  const tables = Object.fromEntries(entries);
+  return {
+    format: 'preface-fitness-cloud-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    gym: { id: gym.id, name: gym.name || 'Preface Fitness' },
+    includesPhotos: true,
+    tables,
+    counts: Object.fromEntries(BACKUP_TABLES.map((table) => [table, tables[table].length])),
+  };
+}
+
+export async function restoreCloudBackup(backup) {
+  if (!backup || backup.format !== 'preface-fitness-cloud-backup' || backup.version !== 1 || !backup.tables || typeof backup.tables !== 'object') {
+    throw new Error('Invalid Preface Fitness JSON backup file.');
+  }
+  const gym = await getCurrentGym();
+  if (!backup.gym?.id || String(backup.gym.id) !== String(gym.id)) {
+    throw new Error('This backup belongs to a different gym. Import is allowed only into the same gym.');
+  }
+
+  // Parent records are restored before their dependent records to respect D1 foreign keys.
+  const order = [
+    'membership_plans', 'members', 'trainers', 'leads', 'payments',
+    'attendance', 'pt_sessions', 'progress_records', 'workout_plans',
+    'diet_plans', 'communication_logs', 'feedbacks', 'expense_records',
+    'app_settings',
+  ];
+  const restored = {};
+  for (const table of order) {
+    const rows = backup.tables[table] ?? [];
+    if (!Array.isArray(rows)) throw new Error(`Backup section ${table} is invalid.`);
+    if (!rows.length) { restored[table] = 0; continue; }
+    if (rows.some((row) => !row || typeof row !== 'object' || (!row.id && table !== 'app_settings'))) {
+      throw new Error(`Backup section ${table} contains a row without an ID.`);
+    }
+    let count = 0;
+    for (let offset = 0; offset < rows.length; offset += 25) {
+      const batch = rows.slice(offset, offset + 25).map((row) => ({ ...row, gym_id: gym.id }));
+      const { error } = await backendClient.from(table).upsert(batch, {
+        onConflict: table === 'app_settings' ? 'gym_id,setting_key' : 'id',
+      });
+      throwIfError(error, `Unable to restore ${table}`);
+      count += batch.length;
+    }
+    restored[table] = count;
+  }
+  return { gym, restored, total: Object.values(restored).reduce((sum, value) => sum + value, 0) };
+}
+
+
 
 const memberByCloudId = (members, id) =>
 
