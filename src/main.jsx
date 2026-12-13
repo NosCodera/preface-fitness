@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity,
   BarChart3,
+  BookOpen,
   AlertCircle,
   ArrowDown,
   ArrowDownRight,
@@ -2103,6 +2104,7 @@ const STAFF_PERMISSION_DEFINITIONS = [
   { key: 'payments', label: 'Payments & Invoices', description: 'Record payments and generate invoices' },
   { key: 'training', label: 'Training', description: 'Manage workout plans' },
   { key: 'trainers', label: 'Trainers & PT', description: 'Manage trainers and PT sessions' },
+  { key: 'salary', label: 'Salary & Staff', description: 'Manage staff, attendance, timecards and salary' },
   { key: 'progress', label: 'Progress', description: 'Manage member progress records' },
   { key: 'diet', label: 'Diet & Nutrition', description: 'Manage diet plans' },
   { key: 'communication', label: 'Communication', description: 'Manage member communication' },
@@ -3739,7 +3741,7 @@ function App() {
 
   const sendMemberPortalCredentials = async (member) => {
     if (!isOwner) {
-      setToast('Only the Admin can reset and share a Member Portal PIN.');
+      setToast('Only the Admin can share a Member Portal PIN.');
       return;
     }
     if (!member?.cloudId) {
@@ -3750,37 +3752,34 @@ function App() {
       setToast('This member has no phone number saved.');
       return;
     }
-    const confirmed = window.confirm(
-      `A new 6-digit Member Portal PIN will be generated for ${member.name}. The previous PIN will stop working. Continue?`
-    );
-    if (!confirmed) return;
 
+    // This action only retrieves the currently configured PIN. It must never reset it.
     const whatsappTab = window.open('about:blank', '_blank');
     try {
-      const randomBytes = new Uint32Array(1);
-      window.crypto.getRandomValues(randomBytes);
-      const newPin = String(randomBytes[0] % 1000000).padStart(6, '0');
-      const { error } = await backendClient.rpc('set_member_portal_pin', {
+      const { data: pinData, error } = await backendClient.rpc('get_member_portal_pin', {
         p_member_id: member.cloudId,
-        p_pin: newPin,
       });
       if (error) throw error;
+      const currentPin = String(pinData?.pin || pinData?.data?.pin || '');
+      if (!/^\d{6}$/.test(currentPin)) {
+        throw new Error('Current PIN is not available for WhatsApp sharing. Please set the PIN once again from Edit Member, then retry.');
+      }
 
       const digits = String(member.phone).replace(/\D/g, '');
       const target = digits.length === 10 ? `91${digits}` : digits;
       const gymName = data.settings?.gymName || 'Preface Fitness';
       const portalUrl = `${PRODUCTION_APP_URL}?gym=${encodeURIComponent(data.gym?.id || PRODUCTION_GYM_ID)}#member-portal`;
-      const message = `${gymName} – Member Portal Login Details\n\nMember Name: ${member.name}\nMember ID: ${member.id}\n6-digit PIN: ${newPin}\n\nPortal: ${portalUrl}\n\nPlease keep your PIN private.`;
+      const message = `${gymName} – Member Portal Login Details\n\nMember Name: ${member.name}\nMember ID: ${member.id}\n6-digit PIN: ${currentPin}\n\nPortal: ${portalUrl}\n\nPlease keep your PIN private.`;
       const url = target
         ? `https://wa.me/${target}?text=${encodeURIComponent(message)}`
         : `https://wa.me/?text=${encodeURIComponent(message)}`;
       if (whatsappTab) whatsappTab.location.href = url;
       else window.open(url, '_blank', 'noopener,noreferrer');
-      setToast('New Member Portal PIN generated. Review the WhatsApp message and send it to the member.');
+      setToast('Current Member Portal PIN is ready to share. The PIN has not been changed.');
     } catch (error) {
       if (whatsappTab) whatsappTab.close();
-      console.error('Member Portal PIN reset failed:', error);
-      setToast(error?.message || 'Unable to reset the Member Portal PIN.');
+      console.error('Member Portal PIN WhatsApp share failed:', error);
+      setToast(error?.message || 'Unable to retrieve the current Member Portal PIN.');
     }
   };
 
@@ -4122,7 +4121,7 @@ function App() {
         monthly_salary: Number(clean.monthlySalary || 0),
         notes: clean.notes || '',
         tier: clean.tier || 'Silver',
-        pt_pricing: clean.ptPricing || {},
+        pt_pricing: { ...(clean.ptPricing || {}), _joiningDate: clean.joiningDate || clean.ptPricing?._joiningDate || '', _trainerPhoto: clean.photo || clean.ptPricing?._trainerPhoto || '', _designation: clean.designation || clean.ptPricing?._designation || 'Trainer' },
       });
 
       const saved = { ...clean, cloudId: row.id };
@@ -4161,7 +4160,7 @@ function App() {
         monthly_salary: Number(clean.monthlySalary || 0),
         notes: clean.notes || '',
         tier: clean.tier || 'Silver',
-        pt_pricing: clean.ptPricing || {},
+        pt_pricing: { ...(clean.ptPricing || {}), _joiningDate: clean.joiningDate || clean.ptPricing?._joiningDate || '', _trainerPhoto: clean.photo || clean.ptPricing?._trainerPhoto || '', _designation: clean.designation || clean.ptPricing?._designation || 'Trainer' },
       });
 
       setData((d) => ({
@@ -5011,6 +5010,7 @@ function App() {
     { label: 'Payments', icon: CreditCard, permission: 'payments' },
     { label: 'Training', icon: Dumbbell, permission: 'training' },
     { label: 'Trainers & PT', icon: Users, permission: 'trainers' },
+    ...(isOwner ? [{ label: 'Salary & Staff', icon: CircleDollarSign, permission: 'salary' }] : []),
     { label: 'Progress', icon: TrendingUp, permission: 'progress' },
     { label: 'Diet & Nutrition', icon: Target, permission: 'diet' },
     { label: 'Preface FitMitra', icon: Sparkles, permission: 'fitmitra' },
@@ -5213,7 +5213,7 @@ function App() {
         </div>
         <div className="compact-sidebar-label">QUICK ACCESS</div>
         <nav className="compact-sidebar-nav">
-          {visibleNav.filter((item) => ['Dashboard', 'Members', 'Attendance', 'Payments', 'Expense Manager', 'Birthdays & Anniversaries', 'Settings', 'Staff Access'].includes(item.label)).map(({ label, icon: Icon }) => (
+          {visibleNav.filter((item) => ['Dashboard', 'Members', 'Attendance', 'Payments', 'Expense Manager', 'Birthdays & Anniversaries', 'Salary & Staff', 'Settings', 'Staff Access'].includes(item.label)).map(({ label, icon: Icon }) => (
             <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label)} title={label}>
               <Icon size={21} strokeWidth={2.1} /><span>{label}</span>
             </button>
@@ -5293,7 +5293,7 @@ function App() {
           </div>
           <div className="top-navigation-scroll" aria-label="Main navigation">
             {visibleNav
-              .filter(({ label }) => !['Dashboard', 'Members', 'Attendance', 'Payments', 'Reports', 'Settings', 'Staff Access', 'Preface FitMitra', 'Expense Manager', 'Birthdays & Anniversaries'].includes(label))
+              .filter(({ label }) => label !== 'Salary & Staff' && !['Dashboard', 'Members', 'Attendance', 'Payments', 'Reports', 'Settings', 'Staff Access', 'Preface FitMitra', 'Expense Manager', 'Birthdays & Anniversaries'].includes(label))
               .map(({ label, icon: Icon }) => (
                 <button key={label} className={`top-navigation-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label)}>
                   <Icon size={18} strokeWidth={2.2} /><span>{label}</span>
@@ -5332,6 +5332,16 @@ function App() {
           {active === 'Payments' && <PaymentsPage payments={data.payments} overdue={overdue} setModal={setModal} deletePayment={deletePayment} members={data.members} settings={data.settings || {}} />}
           {active === 'Progress' && <ProgressPage progressRecords={data.progressRecords || []} members={data.members} setModal={setModal} deleteProgressRecord={deleteProgressRecord} />}
           {active === 'Trainers & PT' && <TrainersPTPage trainers={data.trainers || []} sessions={data.ptSessions || []} members={data.members} setModal={setModal} updatePTSessionStatus={updatePTSessionStatus} deletePTSession={deletePTSession} deleteTrainer={deleteTrainer} />}
+          {active === 'Salary & Staff' && isOwner && <SalaryManagementPage
+            trainers={data.trainers || []}
+            settings={data.settings || {}}
+            saveSalaryManagement={async (salaryManagement) => {
+              setData((d) => ({ ...d, settings: { ...(d.settings || {}), salaryManagement } }));
+              await saveCloudSettings({ salaryManagement });
+            }}
+            openTrainerEditor={(trainer) => setModal({ type: 'editTrainer', trainer })}
+            deleteTrainer={deleteTrainer}
+          />}
           {active === 'Training' && <TrainingPage plans={data.workoutPlans || []} members={data.members} setModal={setModal} deleteWorkoutPlan={deleteWorkoutPlan} updateWorkoutPlan={updateWorkoutPlan} />}
           {active === 'Diet & Nutrition' && <DietPage plans={data.dietPlans || []} members={data.members} foodItems={data.settings?.dietFoodItems || DEFAULT_DIET_FOOD_ITEMS} setModal={setModal} deleteDietPlan={deleteDietPlan} />}
           {active === 'Preface FitMitra' && <PrefaceFitMitraPage members={data.members || []} progressRecords={data.progressRecords || []} createWorkoutPlan={createWorkoutPlan} createDietPlan={createDietPlan} />}
@@ -6899,8 +6909,10 @@ function TrainerModal({ onClose, onSave, trainer }) {
     ...trainer,
     phone: trainer.phone || '',
     specialization: trainer.specialization || '',
+    designation: trainer.designation || trainer.ptPricing?._designation || 'Trainer',
     experience: trainer.experience || 0,
     monthlySalary: trainer.monthlySalary || 0,
+    joiningDate: trainer.joiningDate || trainer.ptPricing?._joiningDate || '',
     status: trainer.status || 'Active',
     tier: trainer.tier || 'Silver',
     ptPricing: {
@@ -6916,8 +6928,10 @@ function TrainerModal({ onClose, onSave, trainer }) {
     name: '',
     phone: '',
     specialization: '',
+    designation: 'Trainer',
     experience: 1,
     monthlySalary: 0,
+    joiningDate: '',
     status: 'Active',
     tier: 'Silver',
     ptPricing: {
@@ -6939,7 +6953,8 @@ function TrainerModal({ onClose, onSave, trainer }) {
       ...form,
       name: form.name.trim(),
       specialization: form.specialization.trim(),
-      ptPricing: { ...(form.ptPricing || {}), _trainerPhoto: form.photo || '' },
+      designation: (form.designation || '').trim() || 'Trainer',
+      ptPricing: { ...(form.ptPricing || {}), _trainerPhoto: form.photo || '', _joiningDate: form.joiningDate || '', _designation: (form.designation || '').trim() || 'Trainer' },
     });
   };
 
@@ -6964,6 +6979,16 @@ function TrainerModal({ onClose, onSave, trainer }) {
             <label className="professional-field">
               Phone
               <input value={form.phone} onChange={(e) => update('phone', e.target.value)} />
+            </label>
+
+            <label className="professional-field">
+              Designation *
+              <input
+                value={form.designation || ''}
+                onChange={(e) => update('designation', e.target.value)}
+                onBlur={(e) => update('designation', capitalizeFieldWords(e.target.value))}
+                placeholder="e.g. Senior Fitness Trainer"
+              />
             </label>
 
             <label className="professional-field">
@@ -7018,6 +7043,10 @@ function TrainerModal({ onClose, onSave, trainer }) {
                 value={form.monthlySalary}
                 onChange={(e) => update('monthlySalary', e.target.value)}
               />
+            </label>
+            <label className="professional-field">
+              Joining date (optional)
+              <input type="date" value={form.joiningDate || ''} onChange={(e) => update('joiningDate', e.target.value)} />
             </label>
 
             <label className="professional-field">
@@ -7342,7 +7371,8 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
   const [statusFilter, setStatusFilter] = useState('All');
   const [membersPage, setMembersPage] = useState(1);
   const [membersPageSize, setMembersPageSize] = useState(20);
-  const [memberSortDirection, setMemberSortDirection] = useState('asc');
+  // Default to descending Member ID so the newest sequentially added members appear first.
+  const [memberSortDirection, setMemberSortDirection] = useState('desc');
   const [selectedMember, setSelectedMember] = useState(null);
   const [workoutPlansExpanded, setWorkoutPlansExpanded] = useState(false);
   const [dietPlansExpanded, setDietPlansExpanded] = useState(false);
@@ -8000,7 +8030,7 @@ function MembersPage({ members, query, setQuery, setModal, markAttendance, delet
               <button className="quick-action action-share-id" onClick={() => shareMemberWhatsApp(member, settings)}><span><MessageCircle size={19} /></span><strong>Share ID on WhatsApp</strong><ArrowUpRight size={16} /></button>
               <button className="quick-action action-bill" onClick={() => { const payment = getInvoicePaymentForMember(member, payments); setModal({ type:'invoiceOptions', source:'member', member, payment }); }}><span><CreditCard size={19} /></span><strong>Bill / PDF</strong><ArrowUpRight size={16} /></button>
               <button className="quick-action action-share-bill" onClick={() => { const payment = getInvoicePaymentForMember(member, payments); shareBillWhatsApp(member, settings, payment); }}><span><MessageCircle size={19} /></span><strong>Share bill on WhatsApp</strong><ArrowUpRight size={16} /></button>
-              <button className="quick-action action-portal-pin" onClick={() => sendMemberPortalCredentials?.(member)} disabled={!isOwner} title={isOwner ? "Generate a new 6-digit PIN and share login details" : "Only Admin can reset a member PIN"}><span><ShieldCheck size={19} /></span><strong>Send Portal ID &amp; PIN on WhatsApp</strong><ArrowUpRight size={16} /></button>
+              <button className="quick-action action-portal-pin" onClick={() => sendMemberPortalCredentials?.(member)} disabled={!isOwner} title={isOwner ? "Share the current Member Portal PIN without changing it" : "Only Admin can share a member PIN"}><span><ShieldCheck size={19} /></span><strong>Send Portal ID &amp; PIN on WhatsApp</strong><ArrowUpRight size={16} /></button>
             </div>
           </div>
 
@@ -10756,7 +10786,7 @@ function openPrefaceBrandedPrint({ title, subtitle, settings = {}, headers = [],
     .table-wrap{position:relative;border:1px solid #d8e2ed;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.94)}table{width:100%;border-collapse:collapse;table-layout:auto;font-size:10px}thead{display:table-header-group}th{padding:10px 9px;background:#263f83;color:#fff;text-align:left;font-size:8px;font-weight:900;letter-spacing:.8px;text-transform:uppercase}td{padding:10px 9px;border-bottom:1px solid #e7edf3;color:#35465d;vertical-align:top;overflow-wrap:anywhere}tbody tr:nth-child(even) td{background:rgba(246,249,253,.95)}tbody tr{break-inside:avoid;page-break-inside:avoid}tbody tr:last-child td{border-bottom:0}.empty{text-align:center;padding:25px;color:#8793a4}
     .footer{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding:10px 2px;border-top:1px solid #dce5ed;color:#8390a2;font-size:8px;font-weight:800;letter-spacing:.7px}.footer strong{color:#168b83}
     @media print{html,body{background:#fff!important}.sheet{max-width:none;min-height:0;overflow:visible}.brandbar,.summary-item,.table-wrap{break-inside:avoid}.intro{break-after:avoid}.footer{break-inside:avoid}}
-  </style></head><body><main class="sheet"><div class="watermark"><div class="watermark-word">PREFACE FITNESS</div></div><header class="brandbar"><div class="brand"><img class="logo" src="${esc(logoUrl)}" alt="Preface Fitness logo"><div><div class="gym">${esc(gymName)}</div><div class="tag">Fitness · Strength · Wellness</div></div></div><div class="report-mark">Official report<strong>${esc(title)}</strong></div></header><section class="intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${period ? `<div class="period">${esc(period)}</div>` : ''}</section>${summaryHtml ? `<section class="summary">${summaryHtml}</section>` : ''}<div class="table-wrap"><table><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div><footer class="footer"><span>${esc(gymName.toUpperCase())} · OFFICIAL RECORD</span><strong>CONSISTENCY · COMMITMENT · PROGRESS</strong><span>Generated ${esc(new Date().toLocaleDateString('en-IN'))}</span></footer></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),450));</script></body></html>`);
+  </style></head><body><main class="sheet"><div class="watermark"><div class="watermark-word">PREFACE FITNESS</div></div><header class="brandbar"><div class="brand"><img class="logo" src="${esc(salarySlipLogoUrl)}" alt="Preface Fitness logo"><div><div class="gym">${esc(gymName)}</div><div class="tag">Fitness · Strength · Wellness</div></div></div><div class="report-mark">Official report<strong>${esc(title)}</strong></div></header><section class="intro"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${period ? `<div class="period">${esc(period)}</div>` : ''}</section>${summaryHtml ? `<section class="summary">${summaryHtml}</section>` : ''}<div class="table-wrap"><table><thead><tr>${headerHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div><footer class="footer"><span>${esc(gymName.toUpperCase())} · OFFICIAL RECORD</span><strong>CONSISTENCY · COMMITMENT · PROGRESS</strong><span>Generated ${esc(new Date().toLocaleDateString('en-IN'))}</span></footer></main><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),450));</script></body></html>`);
   win.document.close();
 }
 
@@ -13282,6 +13312,417 @@ function StaffAccessPage() {
   );
 }
 
+
+function salaryDateKey(date = new Date()) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function salaryParseDate(value) {
+  if (!value) return null;
+  const [y, m, d] = String(value).slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 12);
+}
+function salaryFormatDate(value) {
+  const d = salaryParseDate(value);
+  return d ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+}
+function salaryTimeToMinutes(value) {
+  if (!value) return null;
+  const [h, m] = String(value).split(':').map(Number);
+  return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+}
+function salaryDaysInMonth(year, monthIndex) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+function salaryCycleFor(dateValue, startDay) {
+  const date = salaryParseDate(dateValue) || new Date();
+  const day = Math.max(1, Math.min(31, Number(startDay) || 1));
+  let startYear = date.getFullYear();
+  let startMonth = date.getMonth();
+  if (date.getDate() < day) {
+    startMonth -= 1;
+    if (startMonth < 0) { startMonth = 11; startYear -= 1; }
+  }
+  const actualStartDay = Math.min(day, salaryDaysInMonth(startYear, startMonth));
+  const start = new Date(startYear, startMonth, actualStartDay, 12);
+  let nextMonth = startMonth + 1;
+  let nextYear = startYear;
+  if (nextMonth > 11) { nextMonth = 0; nextYear += 1; }
+  const nextStartDay = Math.min(day, salaryDaysInMonth(nextYear, nextMonth));
+  const nextStart = new Date(nextYear, nextMonth, nextStartDay, 12);
+  const end = new Date(nextStart);
+  end.setDate(end.getDate() - 1);
+  return { start: salaryDateKey(start), end: salaryDateKey(end), nextStart: salaryDateKey(nextStart) };
+}
+function salaryCycleForMonth(year, monthIndex, startDay) {
+  const day = Math.max(1, Math.min(31, Number(startDay) || 1));
+  const startDayActual = Math.min(day, salaryDaysInMonth(year, monthIndex));
+  const start = new Date(year, monthIndex, startDayActual, 12);
+  let nextMonth = monthIndex + 1, nextYear = year;
+  if (nextMonth > 11) { nextMonth = 0; nextYear += 1; }
+  const nextDayActual = Math.min(day, salaryDaysInMonth(nextYear, nextMonth));
+  const next = new Date(nextYear, nextMonth, nextDayActual, 12);
+  const end = new Date(next); end.setDate(end.getDate() - 1);
+  return { start: salaryDateKey(start), end: salaryDateKey(end) };
+}
+function salaryEnumerateDates(startValue, endValue) {
+  const start = salaryParseDate(startValue), end = salaryParseDate(endValue);
+  if (!start || !end || end < start) return [];
+  const out = [];
+  for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) out.push(salaryDateKey(d));
+  return out;
+}
+function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManagement, openTrainerEditor, deleteTrainer }) {
+  const stored = settings.salaryManagement || {};
+  const [config, setConfig] = useState(() => ({ punchInTime: '10:00', punchOutTime: '19:00', lateInMinutes: 30, earlyInMinutes: 30, lateOutMinutes: 30, earlyOutMinutes: 30, cycleStartDay: 1, ...(stored.config || {}) }));
+  const [customStaff, setCustomStaff] = useState(Array.isArray(stored.staff) ? stored.staff : []);
+  const [punches, setPunches] = useState(Array.isArray(stored.punches) ? stored.punches : []);
+  const [staffModal, setStaffModal] = useState(null);
+  const [timecardStaff, setTimecardStaff] = useState(null);
+  const [overviewStaff, setOverviewStaff] = useState(null);
+  const [monthView, setMonthView] = useState(new Date().getMonth());
+  const [yearView, setYearView] = useState(new Date().getFullYear());
+  const [editingPunch, setEditingPunch] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [salarySlipDraft, setSalarySlipDraft] = useState(null);
+  const [previousSlipStaff, setPreviousSlipStaff] = useState(null);
+  const [previousSlipMonth, setPreviousSlipMonth] = useState(new Date().getMonth());
+  const [previousSlipYear, setPreviousSlipYear] = useState(new Date().getFullYear());
+
+  useEffect(() => {
+    setConfig({ punchInTime: '10:00', punchOutTime: '19:00', lateInMinutes: 30, earlyInMinutes: 30, lateOutMinutes: 30, earlyOutMinutes: 30, cycleStartDay: 1, ...(stored.config || {}) });
+    setCustomStaff(Array.isArray(stored.staff) ? stored.staff : []);
+    setPunches(Array.isArray(stored.punches) ? stored.punches : []);
+  }, [settings.salaryManagement]);
+
+  const allStaff = useMemo(() => {
+    const trainerStaff = trainers.map((t) => ({
+      id: `trainer:${t.id}`, sourceId: t.id, isTrainer: true,
+      name: t.name || 'Trainer', designation: t.designation || t.ptPricing?._designation || 'Trainer',
+      phone: t.phone || '', photo: t.photo || t.ptPricing?._trainerPhoto || '',
+      salary: Number(t.monthlySalary || 0),
+      joiningDate: t.joiningDate || t.ptPricing?._joiningDate || '',
+      status: t.status || 'Active', trainer: t,
+    }));
+    const extras = customStaff.map((s) => ({ ...s, isTrainer: false, id: String(s.id), salary: Number(s.salary || 0) }));
+    return [...trainerStaff, ...extras];
+  }, [trainers, customStaff]);
+
+  const saveAll = async (next = {}) => {
+    const value = {
+      config: next.config || config,
+      staff: next.staff || customStaff,
+      punches: next.punches || punches,
+    };
+    setBusy(true); setNotice('');
+    try {
+      await saveSalaryManagement(value);
+      setConfig(value.config); setCustomStaff(value.staff); setPunches(value.punches);
+      setNotice('Saved and synced successfully.');
+    } catch (e) {
+      setNotice(e?.message || 'Cloud sync failed. Please retry.');
+    } finally { setBusy(false); }
+  };
+  const updateConfig = (key, value) => setConfig((c) => ({ ...c, [key]: value }));
+
+  const today = salaryDateKey();
+  const currentCycle = salaryCycleFor(today, config.cycleStartDay);
+  const cycleDates = salaryEnumerateDates(currentCycle.start, currentCycle.end);
+  const elapsedDates = cycleDates.filter((d) => d <= today);
+  const workingDates = elapsedDates.filter((d) => salaryParseDate(d).getDay() !== 0);
+  const getPunches = (staffId, start, end) => punches.filter((p) => p.staffId === staffId && p.date >= start && p.date <= end);
+  const punchFlags = (record) => {
+    const inMin = salaryTimeToMinutes(record.punchIn);
+    const outMin = salaryTimeToMinutes(record.punchOut);
+    const normalIn = salaryTimeToMinutes(config.punchInTime);
+    const normalOut = salaryTimeToMinutes(config.punchOutTime);
+    const lateIn = inMin !== null && normalIn !== null && inMin >= normalIn + Number(config.lateInMinutes || 0);
+    const earlyIn = inMin !== null && normalIn !== null && inMin < normalIn - Number(config.lateInMinutes || 0);
+    const lateOut = outMin !== null && normalOut !== null && outMin >= normalOut + Number(config.earlyOutMinutes || 0);
+    const earlyOut = outMin !== null && normalOut !== null && outMin < normalOut - Number(config.earlyOutMinutes || 0);
+    return { lateIn, earlyIn, lateOut, earlyOut };
+  };
+  const statsFor = (staff, start, end) => {
+    const records = getPunches(staff.id, start, end);
+    const byDate = new Map(records.map((r) => [r.date, r]));
+    const applicableWorkdays = salaryEnumerateDates(
+      staff.joiningDate && staff.joiningDate > start ? staff.joiningDate : start,
+      end < today ? end : today
+    ).filter((d) => salaryParseDate(d).getDay() !== 0);
+    const holidayDates = new Set(records.filter(r => r.dayStatus === 'holiday').map(r => r.date));
+    const explicitAbsentDates = new Set(records.filter(r => r.dayStatus === 'absent').map(r => r.date));
+    const attendanceMarkedDates = new Set(records.filter(r => (r.punchIn || r.punchOut) && r.dayStatus !== 'absent' && r.dayStatus !== 'holiday').map(r => r.date));
+    const absentDates = applicableWorkdays.filter(d => explicitAbsentDates.has(d) || (!holidayDates.has(d) && !attendanceMarkedDates.has(d)));
+    const absent = absentDates.length;
+    const paidHolidayCount = applicableWorkdays.filter(d => holidayDates.has(d)).length;
+    const flags = records.filter(r => r.dayStatus !== 'holiday' && r.dayStatus !== 'absent').map(punchFlags);
+    const sundays = salaryEnumerateDates(start, end).filter((d) => salaryParseDate(d).getDay() === 0).length;
+    const payableDays = Math.max(1, salaryEnumerateDates(start, end).length - sundays);
+    const perDay = Number(staff.salary || 0) / payableDays;
+    const elapsedWorkdays = applicableWorkdays.length;
+    const worked = attendanceMarkedDates.size;
+    const earned = Math.max(0, (worked + paidHolidayCount) * perDay);
+    return {
+      records, daysWorked: worked + paidHolidayCount, attendanceDays: worked, absent, paidHolidayCount,
+      lateIn: flags.filter((f) => f.lateIn).length,
+      earlyIn: flags.filter((f) => f.earlyIn).length,
+      lateOut: flags.filter((f) => f.lateOut).length,
+      earlyOut: flags.filter((f) => f.earlyOut).length,
+      leaves: absent, perDay, payableDays, earned,
+    };
+  };
+  const performanceScore = (stats) => Math.max(0, Math.min(100, 100 - stats.lateIn * 4 - stats.earlyIn * 2 - stats.lateOut * 2 - stats.earlyOut * 3));
+  const currentStats = (staff) => statsFor(staff, currentCycle.start, currentCycle.end);
+  const overviewRange = salaryCycleForMonth(yearView, monthView, config.cycleStartDay);
+  const overviewScore = overviewStaff
+    ? performanceScore(statsFor(overviewStaff, overviewRange.start, overviewRange.end))
+    : 0;
+  const upsertPunch = async (staff, field, time) => {
+    const date = today;
+    const current = punches.find((p) => p.staffId === staff.id && p.date === date) || { id: `PUNCH-${staff.id}-${date}`, staffId: staff.id, date };
+    const value = { ...current, [field]: time || new Date().toTimeString().slice(0, 5), updatedAt: new Date().toISOString() };
+    const next = [...punches.filter((p) => !(p.staffId === staff.id && p.date === date)), value];
+    await saveAll({ punches: next });
+  };
+  const promptTime = async (staff, field) => {
+    const raw = window.prompt(`Enter ${field === 'punchIn' ? 'Punch In' : 'Punch Out'} time in 24-hour HH:MM format. Leave blank to use current time.`, '');
+    if (raw === null) return;
+    if (raw && !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw.trim())) { setNotice('Time must be in HH:MM format.'); return; }
+    await upsertPunch(staff, field, raw.trim());
+  };
+  const toggleDayStatus = async (row, status) => {
+    const existing = punches.find(p => p.staffId === row.staffId && p.date === row.date) || { id: row.id || `PUNCH-${row.staffId}-${row.date}`, staffId: row.staffId, date: row.date, punchIn: '', punchOut: '' };
+    const nextStatus = existing.dayStatus === status ? '' : status;
+    const updated = { ...existing, dayStatus: nextStatus, updatedAt: new Date().toISOString() };
+    const next = [...punches.filter(p => !(p.staffId === row.staffId && p.date === row.date)), updated];
+    await saveAll({ punches: next });
+    setEditingPunch(null);
+  };
+  const savePunchEdit = async () => {
+    if (!editingPunch) return;
+    const exists = punches.some((p) => p.staffId === editingPunch.staffId && p.date === editingPunch.date);
+    const next = exists
+      ? punches.map((p) => p.staffId === editingPunch.staffId && p.date === editingPunch.date ? { ...editingPunch } : p)
+      : [...punches, { ...editingPunch, id: editingPunch.id || `PUNCH-${editingPunch.staffId}-${editingPunch.date}` }];
+    await saveAll({ punches: next }); setEditingPunch(null);
+  };
+  const saveStaff = async (form) => {
+    const clean = { ...form, id: form.id || `STAFF-${Date.now()}`, salary: Number(form.salary || 0), joiningDate: form.joiningDate || '', status: form.status || 'Active' };
+    const next = clean.id && customStaff.some((s) => s.id === clean.id)
+      ? customStaff.map((s) => s.id === clean.id ? clean : s)
+      : [...customStaff, clean];
+    await saveAll({ staff: next }); setStaffModal(null);
+  };
+  const deleteStaff = async (staff) => {
+    if (!window.confirm(`Delete ${staff.name} from staff?`)) return;
+    if (staff.isTrainer) { await deleteTrainer(staff.sourceId); return; }
+    await saveAll({ staff: customStaff.filter((s) => s.id !== staff.id) });
+  };
+  const openTimecard = (staff) => { setTimecardStaff(staff); setMonthView(new Date().getMonth()); setYearView(new Date().getFullYear()); };
+  const monthLabel = new Date(yearView, monthView, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const selectedRange = salaryCycleForMonth(yearView, monthView, config.cycleStartDay);
+  const selectedRecords = timecardStaff ? getPunches(timecardStaff.id, selectedRange.start, selectedRange.end) : [];
+  const selectedDayRows = timecardStaff ? salaryEnumerateDates(selectedRange.start, selectedRange.end).map((date) => selectedRecords.find((r) => r.date === date) || ({ id: `PUNCH-${timecardStaff.id}-${date}`, staffId: timecardStaff.id, date, punchIn: '', punchOut: '' })) : [];
+
+  const printTimecard = () => {
+    if (!timecardStaff) return;
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const rows = selectedDayRows.map(r => `<tr><td>${esc(salaryFormatDate(r.date))}</td><td>${esc(salaryParseDate(r.date).toLocaleDateString('en-IN',{weekday:'long'}))}</td><td>${r.dayStatus==='holiday'?'<b style="color:#15966b">H · Holiday</b>':r.dayStatus==='absent'?'<b style="color:#d33c50">A · Absent</b>':esc(r.punchIn||'—')}</td><td>${r.dayStatus==='holiday'||r.dayStatus==='absent'?'—':esc(r.punchOut||'—')}</td></tr>`).join('');
+    const w=window.open('','_blank','width=900,height=900');
+    if(!w){setNotice('Please allow popups to print the timecard.');return;}
+    w.document.write(`<!doctype html><html><head><title>${esc(timecardStaff.name)} · Timecard</title><style>@page{size:A4;margin:14mm}body{font-family:Arial;color:#26324a}h1{color:#302a5e;margin-bottom:4px}.sub{color:#718096;margin-bottom:18px}table{width:100%;border-collapse:collapse}th{background:#302a5e;color:white}td,th{padding:9px;border:1px solid #dce2ee;text-align:left}tr:nth-child(even){background:#f7f8fc}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><h1>Preface Fitness</h1><div class="sub">${esc(timecardStaff.name)} · ${esc(timecardStaff.designation||'Staff')} · ${esc(monthLabel)}<br>Cycle: ${esc(salaryFormatDate(selectedRange.start))} – ${esc(salaryFormatDate(selectedRange.end))}</div><table><tr><th>Date</th><th>Day</th><th>Punch in / Status</th><th>Punch out</th></tr>${rows}</table><script>window.onload=()=>window.print()<\\/script></body></html>`);
+    w.document.close();
+  };
+  const openSalarySlip = (staff, stats, selectedYear = yearView, selectedMonth = monthView) => {
+    const cycle = salaryCycleForMonth(selectedYear, selectedMonth, config.cycleStartDay);
+    const cycleStats = statsFor(staff, cycle.start, cycle.end);
+    stats = cycleStats;
+    setOverviewStaff(null);
+    setPreviousSlipStaff(null);
+    const dayRows = salaryEnumerateDates(cycle.start, cycle.end).map(date => {
+      const r = punches.find(p => p.staffId === staff.id && p.date === date) || {};
+      return { date, punchIn: r.punchIn || '', punchOut: r.punchOut || '', dayStatus: r.dayStatus || '' };
+    });
+    const salary = Number(staff.salary || 0);
+    setSalarySlipDraft({
+      gymName: settings.gymName || 'Preface Fitness',
+      gymAddress: settings.gymAddress || '',
+      gymPhone: settings.gymPhone || '',
+      employeeName: staff.name || '', code: staff.id || '', fatherName: '', pan: '', esi: '', department: staff.department || '',
+      designation: staff.designation || '', bankName: '', bankAccount: '', branch: '', payMode: 'Bank Transfer',
+      joiningDate: staff.joiningDate || '', workLocation: '', aadhaar: '', monthDays: String(salaryEnumerateDates(cycle.start, cycle.end).length),
+      weeklyOff: String(salaryEnumerateDates(cycle.start, cycle.end).filter(d => salaryParseDate(d).getDay() === 0).length),
+      paidDays: String(stats.daysWorked), maxPayableDays: String(stats.payableDays), netPaidDays: String(stats.daysWorked),
+      grossSalary: String(stats.earned.toFixed(2)), basic: String(stats.earned.toFixed(2)), hra: '0', transport: '0', medical: '0', leaveTravel: '0', otherEarnings: '0',
+      pf: '0', esiDeduction: '0', professionalTax: '0', otherDeductions: '0',
+      employerPf: '0', employerEsi: '0', ctc: String(salary.toFixed(2)),
+      cycleStart: cycle.start, cycleEnd: cycle.end,
+      daysWorked: String(stats.daysWorked), daysAbsent: String(stats.absent), paidHolidays: String(stats.paidHolidayCount || 0),
+      perDay: String(stats.perDay.toFixed(2)), netPay: String(stats.earned.toFixed(2)),
+    });
+  };
+  const updateSlip = (key, value) => setSalarySlipDraft(d => ({ ...d, [key]: value }));
+  const printSalarySlip = () => {
+    if (!salarySlipDraft) return;
+    const d = salarySlipDraft;
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const n = v => Number(v || 0);
+    const earnings = [['Basic salary',d.basic],['HRA',d.hra],['Transport allowance',d.transport],['Medical allowance',d.medical],['Leave travel allowance',d.leaveTravel],['Various allowance',d.otherEarnings]].filter(x=>String(x[1]??'').trim()!=='');
+    const deductions = [['PF',d.pf],['ESI',d.esiDeduction],['Professional tax',d.professionalTax],['Other deductions',d.otherDeductions]].filter(x=>String(x[1]??'').trim()!=='');
+    const totalEarnings = earnings.reduce((a,x)=>a+n(x[1]),0);
+    const totalDeductions = deductions.reduce((a,x)=>a+n(x[1]),0);
+    const net = totalEarnings-totalDeductions;
+
+    const pairs = [['Employee name',d.employeeName,'Code',d.code],["Father's name",d.fatherName,'Date of joining',d.joiningDate],['PAN',d.pan,'Bank A/c No.',d.bankAccount],['ESI A/c No.',d.esi,'Branch',d.branch],['Department',d.department,'Designation',d.designation],['Bank name',d.bankName,'Pay mode',d.payMode],['Work location',d.workLocation,'Aadhaar No.',d.aadhaar]];
+    const pairRows = pairs.flatMap(r=>[[r[0],r[1]],[r[2],r[3]]]).filter(x=>String(x[1]??'').trim()!=='').map(x=>`<tr><td>${esc(x[0])}</td><td colspan="3">${esc(x[1])}</td></tr>`).join('');
+    const w=window.open('','_blank','width=1000,height=900');
+    if(!w){setNotice('Please allow popups to generate the salary slip.');return;}
+    w.document.write(`<!doctype html><html><head><title>Salary Slip - ${esc(d.employeeName)}</title><style>
+      @page{size:A4;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#1f2b45;margin:0;background:#fff;font-size:11px}
+      .sheet{position:relative;overflow:hidden;border:1px solid #d9def0;border-radius:16px;padding:24px}
+      .watermark{position:absolute;inset:20% 4%;display:grid;place-items:center;pointer-events:none;opacity:.055;font-size:100px;font-weight:900;letter-spacing:8px;transform:rotate(-24deg);color:#5542a6}
+      .content{position:relative;z-index:1}.brand{display:flex;align-items:center;gap:12px;border-bottom:2px solid #30285f;padding-bottom:14px}
+      .logo{width:64px;height:64px;border-radius:15px;background:linear-gradient(135deg,#211b55,#7654e8);color:white;display:grid;place-items:center;overflow:hidden}.logo img{width:100%;height:100%;object-fit:contain}
+      h1{font-size:22px;margin:0;color:#282252}.sub{color:#68758b;margin-top:4px}.pill{margin-left:auto;background:#f0edff;color:#5a48bb;border-radius:99px;padding:8px 13px;font-weight:bold}
+      h2{font-size:14px;color:#342c6d;margin:18px 0 8px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      table{width:100%;border-collapse:collapse;margin:8px 0 14px;background:rgba(255,255,255,.88)}td,th{border:1px solid #dce2ee;padding:7px;text-align:left}
+      th{background:#302a5e;color:#fff}.meta td:nth-child(odd){font-weight:bold;color:#59647b;background:#f7f8fc;width:20%}
+      .money td:last-child{text-align:right;font-variant-numeric:tabular-nums}.total{font-weight:bold;background:#f1efff}
+      .net{background:linear-gradient(100deg,#211b55,#7654e8);color:#fff;padding:14px 18px;border-radius:12px;display:flex;justify-content:space-between;font-size:18px;font-weight:bold}
+      .foot{margin-top:18px;color:#718096;font-size:10px;display:flex;justify-content:space-between}
+      @media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.sheet{border:0;border-radius:0;padding:0}.no-print{display:none}}
+      </style></head><body><div class="sheet"><div class="watermark">PREFACE FITNESS</div><div class="content">
+      <div class="brand"><div class="logo"><img src="${esc(salarySlipLogoUrl)}" alt="Preface Fitness logo" onerror="this.style.display='none';this.parentNode.textContent='PF'"></div><div><h1>${esc(d.gymName)}</h1><div class="sub">${[d.gymAddress,d.gymPhone].filter(x=>String(x||'').trim()).map(esc).join(' · ')}</div><div class="sub">Employee payroll statement</div></div><div class="pill">PAY SLIP</div></div>
+      <h2>Employee information</h2><table class="meta">${pairRows}<tr><td>Month days</td><td>${esc(d.monthDays)}</td><td>Total paid days</td><td>${esc(d.paidDays)}</td></tr><tr><td>Weekly off</td><td>${esc(d.weeklyOff)}</td><td>Max payable days</td><td>${esc(d.maxPayableDays)}</td></tr><tr><td>Paid holidays</td><td>${esc(d.paidHolidays)}</td><td>Net paid days</td><td>${esc(d.netPaidDays)}</td></tr></table>
+      <div class="grid"><div><h2>Earnings</h2><table class="money"><tr><th>Description</th><th>Amount (₹)</th></tr>${earnings.map(x=>`<tr><td>${esc(x[0])}</td><td>${n(x[1]).toFixed(2)}</td></tr>`).join('')}<tr class="total"><td>Total earnings</td><td>${totalEarnings.toFixed(2)}</td></tr></table></div>
+      <div><h2>Deductions</h2><table class="money"><tr><th>Description</th><th>Amount (₹)</th></tr>${deductions.map(x=>`<tr><td>${esc(x[0])}</td><td>${n(x[1]).toFixed(2)}</td></tr>`).join('')}<tr class="total"><td>Total deductions</td><td>${totalDeductions.toFixed(2)}</td></tr></table></div></div>
+      <div class="net"><span>Net pay</span><span>₹${net.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
+      <h2>Employer contribution / CTC</h2><table class="money">${String(d.grossSalary??'').trim()!==''?`<tr><td>Gross earnings</td><td>${n(d.grossSalary).toFixed(2)}</td></tr>`:''}${String(d.employerPf??'').trim()!==''?`<tr><td>Employer PF</td><td>${n(d.employerPf).toFixed(2)}</td></tr>`:''}${String(d.employerEsi??'').trim()!==''?`<tr><td>Employer ESI</td><td>${n(d.employerEsi).toFixed(2)}</td></tr>`:''}${String(d.ctc??'').trim()!==''?`<tr class="total"><td>Total CTC</td><td>₹${n(d.ctc).toFixed(2)}</td></tr>`:''}</table>
+      <div class="foot"><span>Generated ${esc(new Date().toLocaleString('en-IN'))}</span><span>Authorized signatory __________________</span></div>
+      <div class="no-print" style="margin-top:20px"><button onclick="window.print()">Print / Save PDF</button></div></div></div></body></html>`);
+    w.document.close();
+  };
+
+  const salarySlipLogoUrl = new URL(LOGO_URL, window.location.href).href;
+  const inputStyle = { width:'100%', minHeight:40, border:'1px solid #dce3ed', borderRadius:10, padding:'8px 10px', background:'#fff', color:'#26344c' };
+  const cellStyle = { padding:'11px 10px', borderBottom:'1px solid #edf0f5', whiteSpace:'nowrap', fontSize:12 };
+  const buttonStyle = { border:0, borderRadius:9, padding:'8px 10px', cursor:'pointer', fontWeight:800, fontSize:12 };
+
+  return <div className="page">
+    <PageTitle title="Salary & Staff" subtitle="Staff profiles, attendance timecards, punctuality and cycle-based salary." action={<button className="btn btn-primary" onClick={()=>setStaffModal({})}><UserPlus size={16}/> Add staff</button>} />
+    <section className="card" style={{marginBottom:16}}>
+      <div className="card-header"><div><h3>Attendance & salary cycle settings</h3><p>Set the standard shift, grace thresholds and monthly salary cycle.</p></div></div>
+      <div className="form-grid professional-form-grid">
+        <label className="professional-field">Normal punch-in time<input type="time" value={config.punchInTime} onChange={e=>updateConfig('punchInTime',e.target.value)} /></label>
+        <label className="professional-field">Normal punch-out time<input type="time" value={config.punchOutTime} onChange={e=>updateConfig('punchOutTime',e.target.value)} /></label>
+        <label className="professional-field">Late punch-in threshold (minutes)<input type="number" min="0" value={config.lateInMinutes} onChange={e=>updateConfig('lateInMinutes',e.target.value)} /></label>
+        <label className="professional-field">Early punch-in threshold (minutes)<input type="number" min="0" value={config.earlyInMinutes} onChange={e=>updateConfig('earlyInMinutes',e.target.value)} /></label>
+        <label className="professional-field">Late punch-out threshold (minutes)<input type="number" min="0" value={config.lateOutMinutes} onChange={e=>updateConfig('lateOutMinutes',e.target.value)} /></label>
+        <label className="professional-field">Early punch-out threshold (minutes)<input type="number" min="0" value={config.earlyOutMinutes} onChange={e=>updateConfig('earlyOutMinutes',e.target.value)} /></label>
+        <label className="professional-field">Salary cycle starts on (day of month)<input type="number" min="1" max="31" value={config.cycleStartDay} onChange={e=>updateConfig('cycleStartDay',Math.max(1,Math.min(31,Number(e.target.value)||1)))} /></label>
+      </div>
+      <div style={{display:'flex',gap:10,alignItems:'center',marginTop:14,flexWrap:'wrap'}}><button className="btn btn-primary" disabled={busy} onClick={()=>saveAll({config})}><Save size={15}/> Save settings</button><span style={{fontSize:12,color:'#718096'}}>Current cycle: {salaryFormatDate(currentCycle.start)} – {salaryFormatDate(currentCycle.end)} · Sundays are excluded from salary deduction.</span></div>
+    </section>
+    <section className="card">
+      <div className="card-header"><div><h3>Staff attendance & payroll</h3><p>Trainers automatically appear here. Add non-trainer staff separately.</p></div><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button className="btn btn-secondary" onClick={()=>setStaffModal({})}><UserPlus size={15}/> Add staff</button></div></div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:12}}>
+        <span className="badge badge-info">Staff: {allStaff.length}</span><span className="badge badge-success">Cycle working days: {cycleDates.filter(d=>salaryParseDate(d).getDay()!==0).length}</span><span className="badge badge-warning">Punches recorded: {punches.length}</span>
+      </div>
+      <div style={{overflowX:'auto',padding:'8px 8px 14px',borderRadius:22,background:'radial-gradient(ellipse at 12% 18%,rgba(118,86,238,.12) 0%,transparent 32%),radial-gradient(ellipse at 88% 78%,rgba(22,166,161,.11) 0%,transparent 30%),radial-gradient(ellipse at 55% 5%,rgba(237,120,165,.08) 0%,transparent 28%),linear-gradient(135deg,#f3f0ff 0%,#eef8ff 48%,#fff3f8 100%)',border:'1px solid #e6e8f5'}}>
+        <table style={{width:'100%',borderCollapse:'separate',borderSpacing:'0 6px',minWidth:0,tableLayout:'fixed'}}>
+          <thead><tr>{['Staff member','Designation','Days worked','Days absent','Late punch-ins','Early punch-ins','Late punch-outs','Early punch-outs','Punch in','Punch out','Timecard'].map((h,i)=><th key={h} style={{padding:'9px 5px',textAlign:'center',background:'linear-gradient(180deg,#28244f,#39336c)',color:'#fff',fontSize:9,fontWeight:850,letterSpacing:'.2px',whiteSpace:'nowrap',borderRadius:i===0?'12px 0 0 12px':i===10?'0 12px 12px 0':0}}>{h}</th>)}</tr></thead>
+          <tbody>{allStaff.map((staff,rowIndex)=>{const stats=currentStats(staff);const metric=(value,tone)=>({padding:'6px 8px',display:'inline-flex',justifyContent:'center',minWidth:22,borderRadius:8,fontSize:11,fontWeight:850,background:tone,color:tone==='#e8f8f1'?'#16865c':tone==='#fff0f1'?'#c0445c':tone==='#fff4df'?'#a66a08':'#5b55a5'});const td={padding:'12px 7px',background:'#fff',borderTop:'1px solid #e9eaf4',borderBottom:'1px solid #e9eaf4',whiteSpace:'normal',overflowWrap:'anywhere',textAlign:'center',fontSize:11,color:'#34415b'};return <tr key={staff.id}>
+            <td style={{...td,borderLeft:'4px solid '+(rowIndex%3===0?'#7656ee':rowIndex%3===1?'#16a6a1':'#ed78a5'),borderRadius:'14px 0 0 14px',verticalAlign:'middle'}}><div style={{minHeight:54,display:'flex',flexDirection:'column',alignItems:'flex-start',justifyContent:'center',gap:7}}><button type="button" onClick={()=>setOverviewStaff(staff)} style={{border:0,background:'transparent',padding:0,color:'#5c48c8',fontWeight:900,cursor:'pointer',textAlign:'left',fontSize:13,lineHeight:1.25,whiteSpace:'nowrap'}}>{staff.name}</button><div style={{display:'flex',gap:6,marginTop:0}}><button type="button" title="Edit staff" aria-label={`Edit ${staff.name}`} onClick={()=>staff.isTrainer?openTrainerEditor(staff.trainer):setStaffModal(staff)} style={{width:27,height:27,borderRadius:8,border:'1px solid #dcd7ff',background:'#f0edff',color:'#6250c8',display:'grid',placeItems:'center',cursor:'pointer',padding:0}}><Pencil size={13}/></button><button type="button" title="Delete staff" aria-label={`Delete ${staff.name}`} onClick={()=>deleteStaff(staff)} style={{width:27,height:27,borderRadius:8,border:'1px solid #ffd8df',background:'#fff0f2',color:'#c34b61',display:'grid',placeItems:'center',cursor:'pointer',padding:0}}><Trash2 size={13}/></button></div></div></td>
+            <td style={td}><span style={{background:'#f0edff',color:'#6552bd',padding:'6px 9px',borderRadius:9,fontWeight:750}}>{staff.designation||'—'}</span></td>
+            <td style={td}><span style={metric(stats.daysWorked,'#e8f8f1')}>{stats.daysWorked}</span></td><td style={td}><span style={metric(stats.absent,'#fff0f1')}>{stats.absent}</span></td><td style={td}><span style={metric(stats.lateIn,'#fff4df')}>{stats.lateIn}</span></td><td style={td}><span style={metric(stats.earlyIn,'#eef4ff')}>{stats.earlyIn}</span></td><td style={td}><span style={metric(stats.lateOut,'#fff4df')}>{stats.lateOut}</span></td><td style={td}><span style={metric(stats.earlyOut,'#fff0f1')}>{stats.earlyOut}</span></td>
+            <td style={td}><button style={{...buttonStyle,background:'linear-gradient(135deg,#dff8ee,#c9f1e2)',color:'#087b56',border:'1px solid #b7e8d5',borderRadius:11,padding:'6px 7px',fontSize:10}} onClick={()=>promptTime(staff,'punchIn')}>Punch In</button></td>
+            <td style={td}><button style={{...buttonStyle,background:'linear-gradient(135deg,#fff0dc,#ffe3c3)',color:'#a85c10',border:'1px solid #f6d5ad',borderRadius:11,padding:'6px 7px',fontSize:10}} onClick={()=>promptTime(staff,'punchOut')}>Punch Out</button></td>
+            <td style={{...td,borderRight:'1px solid #e9eaf4',borderRadius:'0 14px 14px 0'}}><button type="button" title={`Open ${staff.name} timecard`} aria-label={`Open ${staff.name} timecard`} style={{width:38,height:36,display:'inline-grid',placeItems:'center',padding:0,borderRadius:11,background:'linear-gradient(135deg,#f0efff,#e4e0ff)',border:'1px solid #d5ceff',color:'#5847bb',cursor:'pointer'}} onClick={()=>openTimecard(staff)}><BookOpen size={18}/></button></td>
+          </tr>})}</tbody>
+        </table>
+        {!allStaff.length&&<div style={{padding:35,textAlign:'center',color:'#718096'}}>No staff added yet.</div>}
+      </div>
+    </section>
+    {notice&&<div style={{marginTop:12,fontSize:13,color:notice.includes('failed')||notice.includes('retry')?'#c2410c':'#16865c'}}>{notice}</div>}
+
+    {staffModal&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setStaffModal(null)}><div className="modal" style={{maxWidth:680}}>
+      <div className="modal-header"><div><h3>{staffModal.id?'Edit staff':'Add staff'}</h3><span>Employee profile and monthly salary.</span></div><button className="icon-btn" onClick={()=>setStaffModal(null)}><X size={18}/></button></div>
+      <div className="modal-body"><StaffSalaryForm staff={staffModal} onSave={saveStaff} onCancel={()=>setStaffModal(null)}/></div>
+    </div></div>}
+
+    {timecardStaff&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setTimecardStaff(null)}><div className="modal" style={{maxWidth:980,maxHeight:'92vh',overflow:'auto'}}>
+      <div className="modal-header"><div><h3>{timecardStaff.name} · Timecard</h3><span>Monthly punch-in / punch-out history. Admin can edit every entry.</span></div><button className="icon-btn" onClick={()=>setTimecardStaff(null)}><X size={18}/></button></div>
+      <div className="modal-body">
+        <div style={{display:'flex',gap:10,alignItems:'end',flexWrap:'wrap',marginBottom:14}}><label className="professional-field">Month<select style={inputStyle} value={monthView} onChange={e=>setMonthView(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{new Date(2000,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="professional-field">Year<select style={inputStyle} value={yearView} onChange={e=>setYearView(Number(e.target.value))}>{Array.from({length:18},(_,i)=>new Date().getFullYear()-i).map(y=><option key={y}>{y}</option>)}</select></label><strong style={{paddingBottom:10,flex:1}}>{monthLabel} · Cycle {salaryFormatDate(selectedRange.start)} – {salaryFormatDate(selectedRange.end)}</strong><button type="button" className="btn btn-secondary" title="Print selected month timecard" aria-label="Print timecard" onClick={printTimecard} style={{width:40,height:40,padding:0,display:'grid',placeItems:'center'}}><Printer size={17}/></button></div>
+        <div style={{overflowX:'auto',border:'1px solid #e5e7f2',borderRadius:14}}>
+          <table style={{width:'100%',borderCollapse:'separate',borderSpacing:0,minWidth:650}}>
+            <thead><tr>{['Date','Day','Punch in · click to edit','Punch out · click to edit','Day status','Late in','Early in','Late out','Early out'].map(h=><th key={h} style={{padding:'10px 8px',textAlign:'left',background:'#302a5e',color:'#fff',fontSize:11,whiteSpace:'nowrap'}}>{h}</th>)}</tr></thead>
+            <tbody>{selectedDayRows.map((r)=>{const f=punchFlags(r);const active=editingPunch?.date===r.date;const beginEdit=(field)=>setEditingPunch({...r,staffId:timecardStaff.id,[field]:r[field]||'',_activeField:field});return <tr key={r.date} style={{background:salaryParseDate(r.date).getDay()===0?'#faf8ff':'#fff'}}>
+              <td style={{...cellStyle,fontWeight:800}}>{salaryFormatDate(r.date)}</td>
+              <td style={cellStyle}>{salaryParseDate(r.date).toLocaleDateString('en-IN',{weekday:'short'})}</td>
+              <td style={cellStyle}>{active&&editingPunch._activeField==='punchIn'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-in time including seconds" value={editingPunch.punchIn||''} onChange={e=>setEditingPunch(p=>({...p,punchIn:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchIn')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchIn?'#e8f8f1':'#f7f8fc',color:r.punchIn?'#16865c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchIn||'＋ Add time'}</button>}</td>
+              <td style={cellStyle}>{active&&editingPunch._activeField==='punchOut'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-out time including seconds" value={editingPunch.punchOut||''} onChange={e=>setEditingPunch(p=>({...p,punchOut:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchOut')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchOut?'#fff1e4':'#f7f8fc',color:r.punchOut?'#ad681c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchOut||'＋ Add time'}</button>}</td>
+              <td style={{...cellStyle,minWidth:150}}><div style={{display:'flex',gap:5,alignItems:'center'}}><button type="button" title={r.dayStatus==='holiday'?'Remove holiday':'Mark holiday'} onClick={()=>toggleDayStatus(r,'holiday')} style={{border:'1px solid '+(r.dayStatus==='holiday'?'#8ed9bc':'#d9e2ef'),background:r.dayStatus==='holiday'?'#dff8ee':'#f7f8fc',color:'#16865c',borderRadius:8,padding:'5px 7px',fontSize:10,fontWeight:850,cursor:'pointer'}} >H</button><button type="button" title={r.dayStatus==='absent'?'Mark present':'Mark absent'} onClick={()=>toggleDayStatus(r,'absent')} style={{border:'1px solid '+(r.dayStatus==='absent'?'#f1a9b4':'#d9e2ef'),background:r.dayStatus==='absent'?'#ffe7eb':'#f7f8fc',color:'#c0445c',borderRadius:8,padding:'5px 7px',fontSize:10,fontWeight:850,cursor:'pointer'}} >A</button></div></td>
+              <td style={cellStyle}>{f.lateIn?'Yes':'—'}</td><td style={cellStyle}>{f.earlyIn?'Yes':'—'}</td><td style={cellStyle}>{f.lateOut?'Yes':'—'}</td><td style={cellStyle}>{f.earlyOut?'Yes':'—'}</td>
+            </tr>})}</tbody>
+          </table>
+        </div>
+
+      </div>
+    </div></div>}
+
+    {previousSlipStaff&&<div className="modal-backdrop" style={{position:"fixed",inset:0,zIndex:99999}} onMouseDown={e=>e.target===e.currentTarget&&setPreviousSlipStaff(null)}><div className="modal" style={{maxWidth:520}}>
+      <div className="modal-header"><div><h3>Generate previous salary slip</h3><span>Select the salary cycle for {previousSlipStaff.name}.</span></div><button className="icon-btn" onClick={()=>setPreviousSlipStaff(null)}><X size={18}/></button></div>
+      <div className="modal-body"><div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'end'}}><label className="professional-field">Salary month<select style={inputStyle} value={previousSlipMonth} onChange={e=>setPreviousSlipMonth(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{new Date(2000,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="professional-field">Year<select style={inputStyle} value={previousSlipYear} onChange={e=>setPreviousSlipYear(Number(e.target.value))}>{Array.from({length:18},(_,i)=>new Date().getFullYear()-i).map(y=><option key={y}>{y}</option>)}</select></label></div><div style={{padding:12,marginTop:12,borderRadius:12,background:'#f3f0ff',color:'#5143a0',fontSize:12}}>Selected cycle: {salaryFormatDate(salaryCycleForMonth(previousSlipYear,previousSlipMonth,config.cycleStartDay).start)} – {salaryFormatDate(salaryCycleForMonth(previousSlipYear,previousSlipMonth,config.cycleStartDay).end)}</div><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:18}}><button className="btn btn-secondary" onClick={()=>setPreviousSlipStaff(null)}>Cancel</button><button className="btn btn-primary" onClick={()=>openSalarySlip(previousSlipStaff,null,previousSlipYear,previousSlipMonth)}>Customize selected salary slip</button></div></div>
+    </div></div>}
+    {salarySlipDraft&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setSalarySlipDraft(null)}><div className="modal" style={{maxWidth:1050,maxHeight:'94vh',overflow:'auto'}}>
+      <div className="modal-header"><div><h3>Customize salary slip</h3><span>Edit employee details, earnings, deductions and attendance before generating.</span></div><button className="icon-btn" onClick={()=>setSalarySlipDraft(null)}><X size={18}/></button></div>
+      <div className="modal-body">
+        <div style={{padding:14,borderRadius:14,background:'linear-gradient(120deg,#211b55,#7654e8)',color:'#fff',display:'flex',gap:12,alignItems:'center',marginBottom:16}}><div style={{width:48,height:48,borderRadius:13,background:'rgba(255,255,255,.18)',display:'grid',placeItems:'center',fontWeight:950,fontSize:18}}>PF</div><div><strong style={{fontSize:18}}>{salarySlipDraft.gymName}</strong><div style={{fontSize:11,opacity:.8}}>Editable payroll document · {salaryFormatDate(salarySlipDraft.cycleStart)} – {salaryFormatDate(salarySlipDraft.cycleEnd)}</div></div></div>
+        <h4>Employer & employee information</h4>
+        <div className="form-grid professional-form-grid">{[['gymName','Company / gym name'],['gymAddress','Address'],['gymPhone','Phone'],['employeeName','Employee name'],['code','Employee code'],['fatherName',"Father's name"],['pan','PAN'],['esi','ESI A/c No.'],['department','Department'],['designation','Designation'],['joiningDate','Date of joining'],['bankName','Bank name'],['bankAccount','Bank account number'],['branch','Branch'],['payMode','Pay mode'],['workLocation','Work location'],['aadhaar','Aadhaar number']].map(([key,label])=><label key={key} className="professional-field">{label}<input value={salarySlipDraft[key]||''} onChange={e=>updateSlip(key,e.target.value)}/></label>)}</div>
+        <h4 style={{marginTop:18}}>Paid days & attendance summary</h4>
+        <div className="form-grid professional-form-grid">{[['monthDays','Month days'],['weeklyOff','Weekly off'],['paidDays','Total paid days'],['maxPayableDays','Max payable days'],['netPaidDays','Net paid days'],['daysWorked','Days worked'],['daysAbsent','Days absent'],['paidHolidays','Paid holidays']].map(([key,label])=><label key={key} className="professional-field">{label}<input type="number" value={salarySlipDraft[key]||'0'} onChange={e=>updateSlip(key,e.target.value)}/></label>)}</div>
+        <h4 style={{marginTop:18}}>Earnings (₹)</h4>
+        <div className="form-grid professional-form-grid">{[['basic','Basic salary'],['hra','HRA'],['transport','Transport allowance'],['medical','Medical allowance'],['leaveTravel','Leave travel allowance'],['otherEarnings','Various allowance']].map(([key,label])=><label key={key} className="professional-field">{label}<input type="number" value={salarySlipDraft[key]||'0'} onChange={e=>updateSlip(key,e.target.value)}/></label>)}</div>
+        <h4 style={{marginTop:18}}>Deductions (₹)</h4>
+        <div className="form-grid professional-form-grid">{[['pf','PF'],['esiDeduction','ESI'],['professionalTax','Professional tax'],['otherDeductions','Other deductions']].map(([key,label])=><label key={key} className="professional-field">{label}<input type="number" value={salarySlipDraft[key]||'0'} onChange={e=>updateSlip(key,e.target.value)}/></label>)}</div>
+        <h4 style={{marginTop:18}}>Employer contribution & CTC (₹)</h4>
+        <div className="form-grid professional-form-grid">{[['employerPf','Employer PF'],['employerEsi','Employer ESI'],['ctc','Total CTC']].map(([key,label])=><label key={key} className="professional-field">{label}<input type="number" value={salarySlipDraft[key]||'0'} onChange={e=>updateSlip(key,e.target.value)}/></label>)}</div>
+        <div style={{marginTop:18,padding:14,borderRadius:12,background:'#f3f0ff',display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}><strong>Calculated net pay</strong><strong style={{fontSize:20,color:'#4937a1'}}>₹{(['basic','hra','transport','medical','leaveTravel','otherEarnings'].reduce((a,k)=>a+Number(salarySlipDraft[k]||0),0)-['pf','esiDeduction','professionalTax','otherDeductions'].reduce((a,k)=>a+Number(salarySlipDraft[k]||0),0)).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>
+        <div style={{display:'flex',justifyContent:'flex-end',gap:9,marginTop:18}}><button className="btn btn-secondary" onClick={()=>setSalarySlipDraft(null)}>Cancel</button><button className="btn btn-primary" onClick={printSalarySlip}><Printer size={16}/> Generate salary slip</button></div>
+      </div>
+    </div></div>}
+    {overviewStaff&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setOverviewStaff(null)}><div className="modal trainer-profile-modal" style={{maxWidth:1000,maxHeight:'92vh',overflow:'auto'}}>
+      <div className="modal-header"><div><h3>Staff overview</h3><span>Employment, punctuality and salary overview.</span></div><button className="icon-btn" onClick={()=>setOverviewStaff(null)}><X size={18}/></button></div>
+      <div className="modal-body">
+        <div style={{display:'flex',gap:20,alignItems:'center',padding:20,borderRadius:18,background:'linear-gradient(120deg,#211b55,#7654e8)',color:'#fff',flexWrap:'wrap',minHeight:154}}>{overviewStaff.photo?<img src={overviewStaff.photo} alt="" style={{width:116,height:116,borderRadius:20,objectFit:'cover',border:'3px solid #fff',flex:'0 0 auto'}}/>:<div style={{width:116,height:116,borderRadius:20,background:'rgba(255,255,255,.18)',display:'grid',placeItems:'center',fontSize:40,fontWeight:900,flex:'0 0 auto'}}>{overviewStaff.name?.[0]}</div>}<div style={{flex:'1 1 260px',minWidth:180}}><div style={{fontSize:25,fontWeight:900}}>{overviewStaff.name}</div><div style={{opacity:.85}}>{overviewStaff.designation}</div><div style={{marginTop:8,fontSize:12,opacity:.85}}>Employee since {salaryFormatDate(overviewStaff.joiningDate)}</div><div style={{marginTop:5,fontSize:12,opacity:.85}}>Contact: {overviewStaff.phone||'—'}</div></div><div style={{width:220,maxWidth:'100%',marginLeft:'auto',flex:'0 1 220px',textAlign:'center',background:'transparent',alignSelf:'center'}}><svg viewBox="0 0 220 132" role="img" aria-label={`Performance ${overviewScore} out of 100`} style={{display:'block',width:'100%',height:'auto',overflow:'visible'}}><path d="M22 110 A88 88 0 0 1 66 33" fill="none" stroke="#70bf59" strokeWidth="22" strokeLinecap="butt"/><path d="M66 33 A88 88 0 0 1 154 33" fill="none" stroke="#ffc447" strokeWidth="22" strokeLinecap="butt"/><path d="M154 33 A88 88 0 0 1 198 110" fill="none" stroke="#e34248" strokeWidth="22" strokeLinecap="butt"/><path d="M22 110 H198" stroke="rgba(255,255,255,.25)" strokeWidth="2"/><g transform={`rotate(${90-overviewScore*1.8} 110 110)`}><path d="M110 110 L110 37" stroke="#20202a" strokeWidth="7" strokeLinecap="round"/><circle cx="110" cy="110" r="13" fill="#20202a"/><circle cx="110" cy="110" r="5" fill="#fff"/></g></svg><div style={{fontSize:22,fontWeight:900,lineHeight:1,marginTop:-2}}>{overviewScore}<span style={{fontSize:11,fontWeight:700,opacity:.8}}>/100</span></div><div style={{fontSize:10,letterSpacing:'.7px',textTransform:'uppercase',opacity:.82,marginTop:4}}>Performance</div></div></div>
+        <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',margin:'16px 0'}}><label className="professional-field">Cycle month<select style={inputStyle} value={monthView} onChange={e=>setMonthView(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{new Date(2000,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="professional-field">Year<select style={inputStyle} value={yearView} onChange={e=>setYearView(Number(e.target.value))}>{Array.from({length:18},(_,i)=>new Date().getFullYear()-i).map(y=><option key={y}>{y}</option>)}</select></label></div>
+        {(()=>{const range=salaryCycleForMonth(yearView,monthView,config.cycleStartDay);const s=statsFor(overviewStaff,range.start,range.end);const score=performanceScore(s);return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(135px,1fr))',gap:10}}>{[['Days worked',s.daysWorked],['Leaves / absent',s.absent],['Late punch-ins',s.lateIn],['Early punch-ins',s.earlyIn],['Late punch-outs',s.lateOut],['Early punch-outs',s.earlyOut],['Salary till date',`₹${Math.round(s.earned).toLocaleString('en-IN')}`],['Per working day',`₹${s.perDay.toFixed(2)}`]].map(([label,value])=><div key={label} style={{padding:14,border:'1px solid #e7ebf1',borderRadius:13,background:'#fbfcff'}}><div style={{fontSize:11,color:'#778399'}}>{label}</div><strong style={{fontSize:20,display:'block',marginTop:5}}>{value}</strong></div>)}</div>
+
+          <div style={{display:'flex',gap:9,marginTop:16,flexWrap:'wrap'}}><button className="btn btn-primary" onClick={()=>openSalarySlip(overviewStaff,s)}>Generate salary slip</button><button className="btn btn-secondary" onClick={()=>{const staffForSlip=overviewStaff;setOverviewStaff(null);setPreviousSlipStaff(staffForSlip);setPreviousSlipMonth(new Date().getMonth());setPreviousSlipYear(new Date().getFullYear())}}>Generate previous salary slips</button><button className="btn btn-secondary" onClick={()=>{setOverviewStaff(null);openTimecard(overviewStaff)}}>View timecard</button></div></>})()}
+      </div>
+    </div></div>}
+  </div>;
+}
+function StaffSalaryForm({ staff = {}, onSave, onCancel }) {
+  const [form,setForm]=useState(()=>({...staff,name:staff.name||'',designation:staff.designation||'',phone:staff.phone||'',salary:staff.salary||0,joiningDate:staff.joiningDate||'',photo:staff.photo||'',status:staff.status||'Active'}));
+  const update=(k,v)=>setForm(f=>({...f,[k]:v}));
+  const save=()=>{if(!form.name.trim()||!form.designation.trim())return alert('Enter staff name and designation.');onSave({...form,name:form.name.trim()});};
+  return <><div className="form-grid professional-form-grid">
+    <label className="professional-field">Name *<input value={form.name} onChange={e=>update('name',e.target.value)}/></label>
+    <label className="professional-field">Designation *<input value={form.designation} onChange={e=>update('designation',e.target.value)}/></label>
+    <label className="professional-field">Contact number<input value={form.phone} onChange={e=>update('phone',e.target.value)}/></label>
+    <label className="professional-field">Monthly salary (₹)<input type="number" min="0" value={form.salary} onChange={e=>update('salary',e.target.value)}/></label>
+    <label className="professional-field">Joining date (optional)<input type="date" value={form.joiningDate} onChange={e=>update('joiningDate',e.target.value)}/></label>
+    <label className="professional-field">Status<select value={form.status} onChange={e=>update('status',e.target.value)}><option>Active</option><option>Inactive</option><option>On Leave</option></select></label>
+    <div style={{gridColumn:'1 / -1',border:'1px solid #e5eaf0',padding:13,borderRadius:12}}><strong>Staff photo</strong><div style={{display:'flex',gap:12,alignItems:'center',marginTop:9,flexWrap:'wrap'}}>{form.photo?<img src={form.photo} alt="" style={{width:82,height:82,borderRadius:14,objectFit:'cover'}}/>:<div style={{width:82,height:82,borderRadius:14,background:'#f1f5f9',display:'grid',placeItems:'center'}}><Camera size={24}/></div>}<input type="file" accept="image/*" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{if(f.size>12*1024*1024)throw new Error('Image must be smaller than 12 MB.');update('photo',await resizePublicImage(f,520,.68));}catch(err){alert(err.message||'Unable to load photo.')}finally{e.target.value=''}}}/></div></div>
+  </div><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:18}}><button className="btn btn-secondary" onClick={onCancel}>Cancel</button><button className="btn btn-primary" onClick={save}><Save size={15}/> Save staff</button></div></>;
+}
+
+
 function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel, onExportJsonBackup, onImportJsonBackup, data, setData, dbReady, resetData }) {
   const current = data.settings || {};
   const [form, setForm] = useState({
@@ -13324,6 +13765,22 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
     setActionFeedback({ type, message });
     window.clearTimeout(showActionFeedback._timer);
     showActionFeedback._timer = window.setTimeout(() => setActionFeedback({ type: '', message: '' }), 3600);
+  };
+  const [bulkPinResetBusy, setBulkPinResetBusy] = useState(false);
+  const runBulkPinReset = async () => {
+    if (bulkPinResetBusy) return;
+    setBulkPinResetBusy(true);
+    try {
+      const { data: result, error } = await backendClient.rpc('bulk_reset_member_portal_pins', {});
+      if (error) throw error;
+      if (!result?.success) throw new Error(result?.error || 'Bulk PIN reset could not be completed.');
+      showActionFeedback(`PIN reset complete: ${result.updated} members updated${result.skipped ? `, ${result.skipped} skipped (mobile number missing/invalid)` : ''}.`);
+    } catch (error) {
+      console.error('Bulk member PIN reset failed:', error);
+      showActionFeedback(error?.message || 'Bulk PIN reset failed. Please try again.', 'error');
+    } finally {
+      setBulkPinResetBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -14254,10 +14711,12 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
               <div style={{display:'flex',gap:'10px',flexWrap:'wrap'}}>
                 <button className="btn btn-primary" onClick={onExportExcel}><FileDown size={17}/> Export Excel</button>
                 <label className="btn btn-secondary" style={{cursor:'pointer'}}><FileUp size={17}/> Import Excel<input type="file" accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" onChange={onImportExcel} style={{display:'none'}} /></label>
+                <button className="btn btn-primary" onClick={runBulkPinReset} disabled={bulkPinResetBusy || !dbReady} style={{opacity:bulkPinResetBusy||!dbReady?0.65:1}}>{bulkPinResetBusy ? 'Resetting PINs…' : 'Bulk Reset PIN'}</button>
                 <button className="btn btn-primary" onClick={onExportJsonBackup}><FileDown size={17}/> Export JSON</button>
                 <label className="btn btn-secondary" style={{cursor:'pointer'}}><FileUp size={17}/> Import JSON<input type="file" accept="application/json,.json" onChange={onImportJsonBackup} style={{display:'none'}} /></label>
                 <button className="btn btn-danger" onClick={() => { resetData(); showActionFeedback('Demo data reset action completed.'); }}>Reset demo data</button>
               </div>
+              <p style={{fontSize:'13px',color:'#9a3412',lineHeight:1.6,marginTop:'12px'}}>Bulk Reset PIN sets each member’s 6-digit Member Portal PIN to the last 6 digits of their registered mobile number. Members without a valid 6-digit mobile number are skipped. This action updates PINs immediately and does not ask for a second confirmation.</p>
               <p style={{fontSize:'13px',color:'#687789',lineHeight:1.6,marginTop:'12px'}}>Excel import/export is for member lists. Complete JSON backup includes members and profile photos, membership plans, payments and invoices, attendance, trainers, PT sessions, progress records, workout and diet plans, leads, communication, feedback, expenses and app settings. JSON restore merges records by their original IDs for this same gym; it updates matching records and adds missing records without deleting other existing records. Keep the backup file secure because it contains personal member information and photos.</p>
             </section>
           </div>

@@ -30,8 +30,9 @@ function decodeRow(table,row){ const spec=TABLE_MAP[table]; const out={...row};
 function encodeRow(table,row){const spec=TABLE_MAP[table];const out={};for(const col of spec.columns){if(!(col in row))continue;const db=(spec.json||{})[col]||(spec.encode||{})[col]||col;let value=row[col];if(JSON_COLUMNS.has(db)){if(table==='membership_plans'&&col==='description'){let old={};try{old=JSON.parse(row.metadata_json||'{}')}catch{};value=JSON.stringify({...old,description:value??''});}else value=JSON.stringify(value??(db==='metadata_json'?'{}':[]));}out[db]=value;}
  return out;}
 const allowedOrigins = (env) => String(env.APP_ORIGIN || '').split(',').map(x => x.trim()).filter(Boolean);
+const isLocalDevOrigin = (origin) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 const cors = (origin, env) => ({
-  'access-control-allow-origin': origin && allowedOrigins(env).includes(origin) ? origin : (allowedOrigins(env)[0] || 'null'),
+  'access-control-allow-origin': origin && (allowedOrigins(env).includes(origin) || isLocalDevOrigin(origin)) ? origin : (allowedOrigins(env)[0] || 'null'),
   'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
   'access-control-allow-headers': 'authorization,content-type,x-gym-id,last-event-id',
   'access-control-max-age': '86400',
@@ -41,6 +42,27 @@ const response = (data, status=200, headers={}) => new Response(JSON.stringify(d
 const uid = () => crypto.randomUUID();
 const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function sha256(value){ return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))); }
+
+async function memberPinCryptoKey(env){
+ const secret=String(env.MEMBER_PIN_ENCRYPTION_KEY||'');
+ if(secret.length<32) throw new Error('MEMBER_PIN_ENCRYPTION_KEY secret is not configured. Set a random secret of at least 32 characters in Cloudflare Worker settings.');
+ const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));
+ return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt','decrypt']);
+}
+async function encryptMemberPin(pin,env){
+ const key=await memberPinCryptoKey(env); const iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(pin));
+ const bytes=new Uint8Array(iv.length+encrypted.byteLength); bytes.set(iv); bytes.set(new Uint8Array(encrypted),iv.length);
+ return btoa(String.fromCharCode(...bytes));
+}
+async function decryptMemberPin(value,env){
+ const bytes=Uint8Array.from(atob(String(value||'')),c=>c.charCodeAt(0));
+ if(bytes.length<29) throw new Error('Stored PIN data is invalid.');
+ const key=await memberPinCryptoKey(env); const iv=bytes.slice(0,12), encrypted=bytes.slice(12);
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,encrypted);
+ return new TextDecoder().decode(plain);
+}
+
 async function passwordHash(password,salt){ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']); return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:100000,hash:'SHA-256'},key,256)); }
 function bearer(req){ return (req.headers.get('authorization')||'').replace(/^Bearer\s+/i,'').trim(); }
 async function auth(req,env){ const token=bearer(req); if(!token) return null; const hash=await sha256(token); const now=Math.floor(Date.now()/1000); return env.DB.prepare(`SELECT u.id,u.gym_id,u.email,gu.role,u.display_name,u.member_id,gu.permissions_json FROM sessions s JOIN users u ON u.id=s.user_id JOIN gym_users gu ON gu.id=u.id AND gu.gym_id=u.gym_id WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1 AND gu.is_active=1`).bind(hash,now).first(); }
@@ -127,7 +149,15 @@ export default {
     const columns=['id','gym_id','member_code','attendance_number','name','phone','email','date_of_birth','gender','address','diet_preference','plan_name','membership_plan_id','start_date','expiry_date','status','visits','amount','paid','due','metadata_json','notes','created_at','updated_at','height','weight'];
     const vals=[id,gymId,memberCode,attendanceNumber,name,phone,email||null,String(b.dob||'').slice(0,10)||null,String(b.gender||'').slice(0,30)||null,String(b.address||'').slice(0,500)||null,String(b.dietPreference||'').slice(0,40)||null,plan?.name||planName||null,plan?.id||null,today,expiry,'Active',0,Number(plan?.price||0),paid,Math.max(0,Number(plan?.price||0)-paid),JSON.stringify(metadata),memberNotes,new Date().toISOString(),new Date().toISOString(),String(b.height||'').slice(0,20)||null,String(b.weight||'').slice(0,20)||null];
     await env.DB.prepare(`INSERT INTO members(${columns.join(',')}) VALUES(${columns.map(()=>'?').join(',')})`).bind(...vals).run();
-    if(pin) {const bcrypt=await import('bcryptjs');const hash=await bcrypt.hash(pin,10);await env.DB.prepare('INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)').bind(id,gymId,hash).run();}
+    if(pin) {
+     const encryptedPin=await encryptMemberPin(pin,env);
+     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS member_portal_pin_secrets (member_id TEXT NOT NULL, gym_id TEXT NOT NULL, pin_ciphertext TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(member_id,gym_id))`).run();
+     const bcrypt=await import('bcryptjs');const hash=await bcrypt.hash(pin,10);
+     await env.DB.batch([
+      env.DB.prepare('INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)').bind(id,gymId,hash),
+      env.DB.prepare('INSERT INTO member_portal_pin_secrets(member_id,gym_id,pin_ciphertext,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP)').bind(id,gymId,encryptedPin)
+     ]);
+    }
     await env.DB.prepare("INSERT INTO change_events(gym_id,table_name,record_id,operation) VALUES(?,?,?,'upsert')").bind(gymId,'members',id).run();
     await publish(env,gymId,{type:'data_changed',gymId,table:'members',ids:[id],at:Date.now()});
     return response({success:true,memberId:id,memberCode,attendanceNumber},201,headers);
@@ -334,9 +364,51 @@ export default {
      if(!/^\d{6}$/.test(pin)) return response({error:'PIN must contain exactly six digits'},400,headers);
      const member=await env.DB.prepare('SELECT id FROM members WHERE id=? AND gym_id=?').bind(memberId,user.gym_id).first();
      if(!member) return response({error:'Member not found'},404,headers);
+     const encryptedPin=await encryptMemberPin(pin,env);
+     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS member_portal_pin_secrets (member_id TEXT NOT NULL, gym_id TEXT NOT NULL, pin_ciphertext TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(member_id,gym_id))`).run();
      const bcrypt=await import('bcryptjs'); const hash=await bcrypt.hash(pin,10);
-     await env.DB.prepare(`INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(member_id) DO UPDATE SET pin_hash=excluded.pin_hash,updated_at=CURRENT_TIMESTAMP`).bind(memberId,user.gym_id,hash).run();
+     await env.DB.batch([
+      env.DB.prepare(`INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(member_id) DO UPDATE SET pin_hash=excluded.pin_hash,updated_at=CURRENT_TIMESTAMP`).bind(memberId,user.gym_id,hash),
+      env.DB.prepare(`INSERT INTO member_portal_pin_secrets(member_id,gym_id,pin_ciphertext,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(member_id,gym_id) DO UPDATE SET pin_ciphertext=excluded.pin_ciphertext,updated_at=CURRENT_TIMESTAMP`).bind(memberId,user.gym_id,encryptedPin)
+     ]);
      return response({success:true},200,headers);
+    }
+    if(name==='bulk_reset_member_portal_pins'){
+     // Bulk PIN reset is intentionally restricted to gym owners/admins.
+     if(!['owner','admin'].includes(user.role)) return response({error:'Only the gym owner or admin can bulk reset member portal PINs'},403,headers);
+     const rows=await env.DB.prepare('SELECT id,phone FROM members WHERE gym_id=? ORDER BY created_at ASC').bind(user.gym_id).all();
+     const members=rows.results||[];
+     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS member_portal_pin_secrets (member_id TEXT NOT NULL, gym_id TEXT NOT NULL, pin_ciphertext TEXT NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(member_id,gym_id))`).run();
+     const bcrypt=await import('bcryptjs');
+     let updated=0, skipped=0;
+     // Keep batches small to stay comfortably within D1 batch limits.
+     for(let offset=0;offset<members.length;offset+=15){
+      const statements=[];
+      for(const member of members.slice(offset,offset+15)){
+       const digits=String(member.phone||'').replace(/\D/g,'');
+       if(digits.length<6){skipped++;continue;}
+       const pin=digits.slice(-6);
+       const [hash,encryptedPin]=await Promise.all([bcrypt.hash(pin,10),encryptMemberPin(pin,env)]);
+       statements.push(
+        env.DB.prepare(`INSERT INTO member_portal_credentials(member_id,gym_id,pin_hash,created_at,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(member_id) DO UPDATE SET gym_id=excluded.gym_id,pin_hash=excluded.pin_hash,updated_at=CURRENT_TIMESTAMP`).bind(member.id,user.gym_id,hash),
+        env.DB.prepare(`INSERT INTO member_portal_pin_secrets(member_id,gym_id,pin_ciphertext,updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(member_id,gym_id) DO UPDATE SET pin_ciphertext=excluded.pin_ciphertext,updated_at=CURRENT_TIMESTAMP`).bind(member.id,user.gym_id,encryptedPin)
+       );
+       updated++;
+      }
+      if(statements.length) await env.DB.batch(statements);
+     }
+     return response({success:true,total:members.length,updated,skipped,rule:'last_6_digits_of_mobile'},200,headers);
+    }
+    if(name==='get_member_portal_pin'){
+     if(!['owner','admin'].includes(user.role)) return response({error:'Only Admin can retrieve a member portal PIN'},403,headers);
+     const memberId=String(a.p_member_id||'');
+     if(!memberId) return response({error:'Member ID is required'},400,headers);
+     const member=await env.DB.prepare('SELECT id FROM members WHERE id=? AND gym_id=?').bind(memberId,user.gym_id).first();
+     if(!member) return response({error:'Member not found'},404,headers);
+     const secret=await env.DB.prepare('SELECT pin_ciphertext FROM member_portal_pin_secrets WHERE member_id=? AND gym_id=?').bind(memberId,user.gym_id).first();
+     if(!secret?.pin_ciphertext) return response({error:'This PIN was set before secure WhatsApp sharing was enabled. Please set the PIN once again from Edit Member.'},404,headers);
+     const pin=await decryptMemberPin(secret.pin_ciphertext,env);
+     return response({pin},200,headers);
     }
     return response({error:'Unknown or unsupported RPC',rpc:name},404,headers);
    }
