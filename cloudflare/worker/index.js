@@ -64,6 +64,30 @@ async function decryptMemberPin(value,env){
 }
 
 async function passwordHash(password,salt){ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']); return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:100000,hash:'SHA-256'},key,256)); }
+// Login throttling stores only hashed account/IP identifiers, never raw values.
+const LOGIN_LIMIT = 10;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_LOCK_SECONDS = 15 * 60;
+async function loginAttemptKey(kind,value){ return sha256(`preface-login:${kind}:${String(value||'').trim().toLowerCase()}`); }
+async function readLoginAttempt(env,key){ return env.DB.prepare('SELECT attempts,window_started_at,locked_until FROM auth_login_attempts WHERE attempt_key=?').bind(key).first(); }
+async function isLoginBlocked(env,keys){
+ const now=Math.floor(Date.now()/1000);
+ for(const key of keys){const row=await readLoginAttempt(env,key);if(row&&Number(row.locked_until||0)>now)return true;}
+ return false;
+}
+async function recordLoginFailure(env,keys){
+ const now=Math.floor(Date.now()/1000);
+ for(const key of keys){
+  const row=await readLoginAttempt(env,key);
+  const inWindow=row&&now-Number(row.window_started_at||0)<LOGIN_WINDOW_SECONDS;
+  const attempts=(inWindow?Number(row.attempts||0):0)+1;
+  const started=inWindow?Number(row.window_started_at):now;
+  const locked=attempts>=LOGIN_LIMIT?now+LOGIN_LOCK_SECONDS:0;
+  await env.DB.prepare(`INSERT INTO auth_login_attempts(attempt_key,attempts,window_started_at,locked_until,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(attempt_key) DO UPDATE SET attempts=excluded.attempts,window_started_at=excluded.window_started_at,locked_until=excluded.locked_until,updated_at=CURRENT_TIMESTAMP`).bind(key,attempts,started,locked).run();
+ }
+}
+async function clearLoginFailures(env,keys){for(const key of keys)await env.DB.prepare('DELETE FROM auth_login_attempts WHERE attempt_key=?').bind(key).run();}
+
 function bearer(req){ return (req.headers.get('authorization')||'').replace(/^Bearer\s+/i,'').trim(); }
 async function auth(req,env){ const token=bearer(req); if(!token) return null; const hash=await sha256(token); const now=Math.floor(Date.now()/1000); return env.DB.prepare(`SELECT u.id,u.gym_id,u.email,gu.role,u.display_name,u.member_id,gu.permissions_json FROM sessions s JOIN users u ON u.id=s.user_id JOIN gym_users gu ON gu.id=u.id AND gu.gym_id=u.gym_id WHERE s.token_hash=? AND s.expires_at>? AND u.is_active=1 AND gu.is_active=1`).bind(hash,now).first(); }
 function canWrite(user,table){
@@ -188,9 +212,18 @@ export default {
     return response({success:true,message:'Attendance marked successfully.',attendanceId:id,memberName:member.name,distanceMeters:Math.round(distance)},200,headers);
    }
    if(path==='/api/auth/login' && req.method==='POST'){
-    const {email,password,gymId}=await req.json(); if(!email||!password||!gymId) return response({error:'Email, password and gymId are required'},400,headers);
-    const user=await env.DB.prepare('SELECT u.*,gu.role AS access_role FROM users u JOIN gym_users gu ON gu.id=u.id AND gu.gym_id=u.gym_id WHERE u.gym_id=? AND u.email=? COLLATE NOCASE AND u.is_active=1 AND gu.is_active=1').bind(String(gymId),String(email).trim()).first();
-    if(!user || await passwordHash(String(password),user.password_salt)!==user.password_hash) return response({error:'Invalid email or password'},401,headers);
+    const body=await req.json();
+    const email=String(body.email||'').trim().toLowerCase(), password=String(body.password||''), gymId=String(body.gymId||'');
+    if(!email||!password||!gymId) return response({error:'Email, password and gymId are required'},400,headers);
+    if(email.length>254||password.length>256||gymId.length>128) return response({error:'Invalid email or password'},401,headers);
+    const ip=String(req.headers.get('cf-connecting-ip')||'unknown');
+    const keys=[await loginAttemptKey('account',`${gymId}:${email}`)];
+    if(ip && ip!=='unknown') keys.push(await loginAttemptKey('ip',ip));
+    if(await isLoginBlocked(env,keys)) return response({error:'Too many login attempts. Please wait 15 minutes before trying again.'},429,{...headers,'retry-after':String(LOGIN_LOCK_SECONDS)});
+    const user=await env.DB.prepare('SELECT u.*,gu.role AS access_role FROM users u JOIN gym_users gu ON gu.id=u.id AND gu.gym_id=u.gym_id WHERE u.gym_id=? AND u.email=? COLLATE NOCASE AND u.is_active=1 AND gu.is_active=1').bind(gymId,email).first();
+    const valid=!!user && !!user.password_salt && await passwordHash(password,user.password_salt)===user.password_hash;
+    if(!valid){await recordLoginFailure(env,keys);return response({error:'Invalid email or password'},401,headers);}
+    await clearLoginFailures(env,keys);
     const token=uid()+uid(); const expires=Math.floor(Date.now()/1000)+Number(env.TOKEN_TTL_SECONDS||604800);
     await env.DB.prepare('INSERT INTO sessions(token_hash,user_id,gym_id,expires_at) VALUES(?,?,?,?)').bind(await sha256(token),user.id,user.gym_id,expires).run();
     return response({token,expiresAt:expires,user:{id:user.id,email:user.email,gymId:user.gym_id,role:user.access_role,name:user.display_name,memberId:user.member_id}},200,headers);
@@ -210,12 +243,19 @@ export default {
     if(!stored) return response({error:'Account not found'},404,headers);
     const nextEmail=body.email===undefined?stored.email:String(body.email).trim().toLowerCase();
     const nextPassword=body.password===undefined?'':String(body.password);
+    const currentPassword=String(body.currentPassword||'');
     if(!nextEmail) return response({error:'Email is required'},400,headers);
-    if(nextPassword && nextPassword.length<8) return response({error:'New password must be at least 8 characters'},400,headers);
+    if(nextPassword && (!currentPassword || await passwordHash(currentPassword,stored.password_salt)!==stored.password_hash)) return response({error:'Current password is incorrect'},401,headers);
+    if(nextPassword && nextPassword.length<12) return response({error:'New password must be at least 12 characters'},400,headers);
     const conflict=await env.DB.prepare('SELECT id FROM users WHERE gym_id=? AND email=? COLLATE NOCASE AND id<>?').bind(user.gym_id,nextEmail,user.id).first();
     if(conflict) return response({error:'Email is already in use'},409,headers);
-    if(nextPassword){ const salt=uid()+uid(); const hash=await passwordHash(nextPassword,salt); await env.DB.prepare('UPDATE users SET email=?,password_salt=?,password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(nextEmail,salt,hash,user.id).run(); }
-    else { await env.DB.prepare('UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').bind(nextEmail,user.id).run(); }
+    if(nextPassword){
+     const salt=uid()+uid(); const hash=await passwordHash(nextPassword,salt); const currentTokenHash=await sha256(bearer(req));
+     await env.DB.batch([
+      env.DB.prepare('UPDATE users SET email=?,password_salt=?,password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND gym_id=?').bind(nextEmail,salt,hash,user.id,user.gym_id),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND gym_id=? AND token_hash<>?').bind(user.id,user.gym_id,currentTokenHash)
+     ]);
+    } else { await env.DB.prepare('UPDATE users SET email=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND gym_id=?').bind(nextEmail,user.id,user.gym_id).run(); }
     return response({ok:true,email:nextEmail},200,headers);
    }
    if(path==='/api/changes' && req.method==='GET'){
@@ -296,7 +336,7 @@ export default {
      if(!displayName) return response({error:'Staff name is required'},400,headers);
      if(displayName.length>100) return response({error:'Staff name must be 100 characters or fewer'},400,headers);
      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>254) return response({error:'Enter a valid email address'},400,headers);
-     if(password.length<8 || password.length>128) return response({error:'Password must be between 8 and 128 characters'},400,headers);
+     if(password.length<12 || password.length>128) return response({error:'Password must be between 12 and 128 characters'},400,headers);
      if(!permissions || typeof permissions!=='object' || Array.isArray(permissions)) return response({error:'Staff permissions must be an object'},400,headers);
      const existing=await env.DB.prepare('SELECT id FROM users WHERE gym_id=? AND email=? COLLATE NOCASE').bind(user.gym_id,email).first();
      if(existing) return response({error:'A user with this email already exists in this gym'},409,headers);

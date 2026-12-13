@@ -108,7 +108,7 @@ const auth = {
   async getSession(){try{const token=window.localStorage.getItem(TOKEN_KEY);if(!token)return {data:{session:null},error:null};const result=await api.me();const session=makeSession(token,result.user,null);cachedUser=result.user;return {data:{session},error:null};}catch(error){return errorResult(error);}},
   async getUser(){try{const result=await api.me();cachedUser=result.user;return {data:{user:result.user},error:null};}catch(error){return errorResult(error);}},
   onAuthStateChange(callback){authListeners.add(callback);this.getSession().then(({data})=>callback('INITIAL_SESSION',data?.session||null));return {data:{subscription:{unsubscribe:()=>authListeners.delete(callback)}}};},
-  async updateUser(updates={}){try{const result=await api.updateAccount({email:updates.email,password:updates.password});const current=await api.me();return {data:{user:current.user},error:null};}catch(error){return errorResult(error);}}
+  async updateUser(updates={}){try{const result=await api.updateAccount({currentPassword:updates.currentPassword,email:updates.email,password:updates.password});const current=await api.me();return {data:{user:current.user},error:null};}catch(error){return errorResult(error);}}
 };
 
 async function rpc(name,args={}){

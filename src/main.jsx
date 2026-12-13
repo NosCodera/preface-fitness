@@ -1306,7 +1306,6 @@ const seed = {
       packages: [],
       reviews: []
     },
-    auth: { username: 'admin', passwordHash: '' }
   },
 };
 
@@ -2003,20 +2002,6 @@ function loadLegacyData() {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
-}
-
-async function hashPassword(password) {
-  const value = String(password || '');
-  if (window.crypto?.subtle) {
-    const buffer = await window.crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(value)
-    );
-    return Array.from(new Uint8Array(buffer))
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('');
-  }
-  return window.btoa(unescape(encodeURIComponent(value)));
 }
 
 async function getPublicGymProfile(gymId) {
@@ -13390,11 +13375,14 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
   const [previousSlipStaff, setPreviousSlipStaff] = useState(null);
   const [previousSlipMonth, setPreviousSlipMonth] = useState(new Date().getMonth());
   const [previousSlipYear, setPreviousSlipYear] = useState(new Date().getFullYear());
+  const [salaryHistory, setSalaryHistory] = useState(Array.isArray(stored.salaryHistory) ? stored.salaryHistory : []);
+  const [incrementDraft, setIncrementDraft] = useState(null);
 
   useEffect(() => {
     setConfig({ punchInTime: '10:00', punchOutTime: '19:00', lateInMinutes: 30, earlyInMinutes: 30, lateOutMinutes: 30, earlyOutMinutes: 30, cycleStartDay: 1, ...(stored.config || {}) });
     setCustomStaff(Array.isArray(stored.staff) ? stored.staff : []);
     setPunches(Array.isArray(stored.punches) ? stored.punches : []);
+    setSalaryHistory(Array.isArray(stored.salaryHistory) ? stored.salaryHistory : []);
   }, [settings.salaryManagement]);
 
   const allStaff = useMemo(() => {
@@ -13402,7 +13390,7 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
       id: `trainer:${t.id}`, sourceId: t.id, isTrainer: true,
       name: t.name || 'Trainer', designation: t.designation || t.ptPricing?._designation || 'Trainer',
       phone: t.phone || '', photo: t.photo || t.ptPricing?._trainerPhoto || '',
-      salary: Number(t.monthlySalary || 0),
+      salary: Number(([...(Array.isArray(stored.salaryHistory)?stored.salaryHistory:[])].filter(h=>h.staffId===`trainer:${t.id}`&&h.effectiveDate<=salaryDateKey()).sort((a,b)=>String(b.effectiveDate).localeCompare(String(a.effectiveDate)))[0]?.newSalary) ?? t.monthlySalary ?? 0),
       joiningDate: t.joiningDate || t.ptPricing?._joiningDate || '',
       status: t.status || 'Active', trainer: t,
     }));
@@ -13415,11 +13403,12 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
       config: next.config || config,
       staff: next.staff || customStaff,
       punches: next.punches || punches,
+      salaryHistory: next.salaryHistory || salaryHistory,
     };
     setBusy(true); setNotice('');
     try {
       await saveSalaryManagement(value);
-      setConfig(value.config); setCustomStaff(value.staff); setPunches(value.punches);
+      setConfig(value.config); setCustomStaff(value.staff); setPunches(value.punches); setSalaryHistory(value.salaryHistory);
       setNotice('Saved and synced successfully.');
     } catch (e) {
       setNotice(e?.message || 'Cloud sync failed. Please retry.');
@@ -13497,6 +13486,16 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
     const nextStatus = existing.dayStatus === status ? '' : status;
     const updated = { ...existing, dayStatus: nextStatus, updatedAt: new Date().toISOString() };
     const next = [...punches.filter(p => !(p.staffId === row.staffId && p.date === row.date)), updated];
+    await saveAll({ punches: next });
+    setEditingPunch(null);
+  };
+  const clearPunchField = async (row, field) => {
+    const current = punches.find(p => p.staffId === row.staffId && p.date === row.date);
+    if (!current || !current[field]) return;
+    const updated = { ...current, [field]: '', updatedAt: new Date().toISOString() };
+    const next = (current.punchIn && field !== 'punchIn' || current.punchOut && field !== 'punchOut' || current.dayStatus)
+      ? punches.map(p => p.staffId === row.staffId && p.date === row.date ? updated : p)
+      : punches.filter(p => !(p.staffId === row.staffId && p.date === row.date));
     await saveAll({ punches: next });
     setEditingPunch(null);
   };
@@ -13612,6 +13611,28 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
 
   return <div className="page">
     <PageTitle title="Salary & Staff" subtitle="Staff profiles, attendance timecards, punctuality and cycle-based salary." action={<button className="btn btn-primary" onClick={()=>setStaffModal({})}><UserPlus size={16}/> Add staff</button>} />
+    {(() => {
+      const dayRows=punches.filter(p=>p.date===today);
+      const present=allStaff.filter(st=>dayRows.some(p=>p.staffId===st.id&&(p.punchIn||p.punchOut)&&p.dayStatus!=='absent')).length;
+      const absent=allStaff.filter(st=>st.status==='Active'&&salaryParseDate(today).getDay()!==0&&!dayRows.some(p=>p.staffId===st.id&&(p.punchIn||p.punchOut)&&p.dayStatus!=='absent'&&p.dayStatus!=='holiday')).length;
+      const late=dayRows.filter(p=>p.punchIn&&punchFlags(p).lateIn).length;
+      const payroll=allStaff.filter(st=>st.status!=='Inactive').reduce((n,st)=>n+Number(st.salary||0),0);
+      const leaves=Array.isArray(stored.leaveRequests)?stored.leaveRequests:[];
+      const pending=leaves.filter(x=>String(x.status||'Pending').toLowerCase()==='pending').length;
+      const onLeave=leaves.filter(x=>x.status==='Approved'&&x.fromDate<=today&&x.toDate>=today).length+allStaff.filter(st=>st.status==='On Leave').length;
+      const adv=Array.isArray(stored.advances)?stored.advances:[];
+      const outstanding=adv.reduce((n,a)=>n+Math.max(0,Number(a.amount||0)-Number(a.repaid||0)),0);
+      const birthdays=allStaff.filter(st=>{const b=st.birthday||st.trainer?.birthday||st.trainer?.ptPricing?._birthday;return b&&String(b).slice(5)>=today.slice(5)}).sort((a,b)=>String(a.birthday||a.trainer?.birthday||'').slice(5).localeCompare(String(b.birthday||b.trainer?.birthday||'').slice(5))).slice(0,5);
+      const cards=[['Total staff',allStaff.length,'#635bdb'],['Present today',present,'#15966b'],['Absent today',absent,'#d34c61'],['On leave',onLeave,'#b27bdb'],['Late arrivals',late,'#d58a28'],['Monthly payroll expense',`₹${Math.round(payroll).toLocaleString('en-IN')}`,'#2879bf'],['Pending leave requests',pending,'#a66bca'],['Salary advances outstanding',`₹${Math.round(outstanding).toLocaleString('en-IN')}`,'#d07842']];
+      return <section className="card" style={{marginBottom:16,padding:18,background:'linear-gradient(135deg,#fbfaff,#f4f7ff)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap',marginBottom:14}}><div><h3 style={{margin:0}}>Staff dashboard</h3><p style={{margin:'4px 0 0',color:'#7b8798',fontSize:12}}>Live overview · {salaryFormatDate(today)}</p></div><span style={{fontSize:11,color:'#7b8798'}}>Based on saved staff and attendance records</span></div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10}}>{cards.map(([label,value,color])=><div key={label} style={{padding:14,borderRadius:14,background:'#fff',border:'1px solid #e6eaf2',boxShadow:'0 5px 16px rgba(30,45,80,.04)'}}><div style={{fontSize:11,color:'#78859a'}}>{label}</div><strong style={{display:'block',fontSize:23,color,marginTop:5}}>{value}</strong></div>)}</div>
+        <div style={{display:'grid',gridTemplateColumns:'minmax(0,1.3fr) minmax(220px,.7fr)',gap:12,marginTop:14}}>
+          <div style={{background:'#fff',border:'1px solid #e6eaf2',borderRadius:14,padding:14}}><strong>Staff-wise attendance & performance</strong><div style={{overflowX:'auto',marginTop:8}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}><thead><tr><th style={{textAlign:'left',padding:7}}>Staff</th><th>Attendance days</th><th>Late</th><th>Score</th></tr></thead><tbody>{allStaff.map(st=>{const a=statsFor(st,currentCycle.start,currentCycle.end);return <tr key={st.id}><td style={{padding:7}}>{st.name}</td><td style={{textAlign:'center'}}>{a.daysWorked}</td><td style={{textAlign:'center'}}>{a.lateIn}</td><td style={{textAlign:'center',fontWeight:800}}>{performanceScore(a)}/100</td></tr>})}</tbody></table></div></div>
+          <div style={{background:'#fff',border:'1px solid #e6eaf2',borderRadius:14,padding:14}}><strong>Upcoming birthdays</strong>{birthdays.length?birthdays.map(st=><div key={st.id} style={{padding:'9px 0',borderBottom:'1px solid #eef0f5',fontSize:12}}><b>{st.name}</b><div style={{color:'#8792a3'}}>{st.birthday||st.trainer?.birthday||st.trainer?.ptPricing?._birthday}</div></div>):<p style={{fontSize:12,color:'#8994a5'}}>No birthday dates recorded for staff.</p>}</div>
+        </div>
+      </section>;
+    })()}
     <section className="card" style={{marginBottom:16}}>
       <div className="card-header"><div><h3>Attendance & salary cycle settings</h3><p>Set the standard shift, grace thresholds and monthly salary cycle.</p></div></div>
       <div className="form-grid professional-form-grid">
@@ -13647,6 +13668,7 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
     </section>
     {notice&&<div style={{marginTop:12,fontSize:13,color:notice.includes('failed')||notice.includes('retry')?'#c2410c':'#16865c'}}>{notice}</div>}
 
+    {incrementDraft&&<div className="modal-backdrop" style={{zIndex:1300}} onMouseDown={e=>e.target===e.currentTarget&&setIncrementDraft(null)}><div className="modal" style={{maxWidth:560}}><div className="modal-header"><div><h3>Record salary increment</h3><span>{incrementDraft.staff.name}</span></div><button className="icon-btn" onClick={()=>setIncrementDraft(null)}><X size={18}/></button></div><div className="modal-body"><div className="form-grid professional-form-grid"><label className="professional-field">Current monthly salary (₹)<input value={incrementDraft.staff.salary||0} disabled/></label><label className="professional-field">Revised monthly salary (₹)<input type="number" min="0" value={incrementDraft.newSalary} onChange={e=>setIncrementDraft(d=>({...d,newSalary:e.target.value}))}/></label><label className="professional-field">Effective from<input type="date" value={incrementDraft.effectiveDate} onChange={e=>setIncrementDraft(d=>({...d,effectiveDate:e.target.value}))}/></label><label className="professional-field">Reason / remarks<input value={incrementDraft.reason} onChange={e=>setIncrementDraft(d=>({...d,reason:e.target.value}))} placeholder="Annual increment, promotion…"/></label></div><div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:18}}><button className="btn btn-secondary" onClick={()=>setIncrementDraft(null)}>Cancel</button><button className="btn btn-primary" onClick={async()=>{const d=incrementDraft;if(!d||!d.effectiveDate||!Number.isFinite(Number(d.newSalary))||Number(d.newSalary)<0)return alert('Enter a valid salary and effective date.');const record={id:`INC-${Date.now()}`,staffId:d.staff.id,staffName:d.staff.name,oldSalary:Number(d.staff.salary||0),newSalary:Number(d.newSalary),effectiveDate:d.effectiveDate,reason:d.reason||'',createdAt:new Date().toISOString()};await saveAll({salaryHistory:[...salaryHistory,record]});setOverviewStaff({...overviewStaff,salary:Number(d.newSalary)});setIncrementDraft(null);}}><Save size={15}/> Save increment</button></div></div></div></div>}
     {staffModal&&<div className="modal-backdrop" onMouseDown={e=>e.target===e.currentTarget&&setStaffModal(null)}><div className="modal" style={{maxWidth:680}}>
       <div className="modal-header"><div><h3>{staffModal.id?'Edit staff':'Add staff'}</h3><span>Employee profile and monthly salary.</span></div><button className="icon-btn" onClick={()=>setStaffModal(null)}><X size={18}/></button></div>
       <div className="modal-body"><StaffSalaryForm staff={staffModal} onSave={saveStaff} onCancel={()=>setStaffModal(null)}/></div>
@@ -13662,8 +13684,8 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
             <tbody>{selectedDayRows.map((r)=>{const f=punchFlags(r);const active=editingPunch?.date===r.date;const beginEdit=(field)=>setEditingPunch({...r,staffId:timecardStaff.id,[field]:r[field]||'',_activeField:field});return <tr key={r.date} style={{background:salaryParseDate(r.date).getDay()===0?'#faf8ff':'#fff'}}>
               <td style={{...cellStyle,fontWeight:800}}>{salaryFormatDate(r.date)}</td>
               <td style={cellStyle}>{salaryParseDate(r.date).toLocaleDateString('en-IN',{weekday:'short'})}</td>
-              <td style={cellStyle}>{active&&editingPunch._activeField==='punchIn'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-in time including seconds" value={editingPunch.punchIn||''} onChange={e=>setEditingPunch(p=>({...p,punchIn:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchIn')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchIn?'#e8f8f1':'#f7f8fc',color:r.punchIn?'#16865c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchIn||'＋ Add time'}</button>}</td>
-              <td style={cellStyle}>{active&&editingPunch._activeField==='punchOut'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-out time including seconds" value={editingPunch.punchOut||''} onChange={e=>setEditingPunch(p=>({...p,punchOut:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchOut')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchOut?'#fff1e4':'#f7f8fc',color:r.punchOut?'#ad681c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchOut||'＋ Add time'}</button>}</td>
+              <td style={cellStyle}><div style={{display:'flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}>{active&&editingPunch._activeField==='punchIn'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-in time including seconds" value={editingPunch.punchIn||''} onChange={e=>setEditingPunch(p=>({...p,punchIn:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchIn')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchIn?'#e8f8f1':'#f7f8fc',color:r.punchIn?'#16865c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchIn||'＋ Add time'}</button>}{!!r.punchIn&&!r.dayStatus&&<button type="button" title="Clear punch-in time" aria-label="Clear punch-in time" onClick={()=>clearPunchField(r,'punchIn')} style={{width:28,height:28,border:'1px solid #f2cbd1',borderRadius:8,background:'#fff1f3',color:'#c0445c',display:'grid',placeItems:'center',cursor:'pointer',padding:0}}><Trash2 size={14}/></button>}</div></td>
+              <td style={cellStyle}><div style={{display:'flex',alignItems:'center',gap:5,whiteSpace:'nowrap'}}>{active&&editingPunch._activeField==='punchOut'?<div style={{display:'grid',gap:5,minWidth:125}}><input autoFocus type="time" step="1" aria-label="Select punch-out time including seconds" value={editingPunch.punchOut||''} onChange={e=>setEditingPunch(p=>({...p,punchOut:e.target.value}))} style={{...inputStyle,minHeight:34,padding:'5px 6px',fontSize:12}}/><button type="button" className="btn btn-primary" style={{padding:'5px 8px',fontSize:11}} onClick={savePunchEdit}>Save</button></div>:<button type="button" disabled={!!r.dayStatus} onClick={()=>beginEdit('punchOut')} style={{border:'1px solid #d9e2ef',borderRadius:8,padding:'6px 9px',background:r.punchOut?'#fff1e4':'#f7f8fc',color:r.punchOut?'#ad681c':'#8490a4',fontWeight:800,cursor:'pointer',minWidth:86}} >{r.dayStatus==='holiday'?<b style={{color:'#15966b'}}>H</b>:r.dayStatus==='absent'?<b style={{color:'#d33c50'}}>A</b>:r.punchOut||'＋ Add time'}</button>}{!!r.punchOut&&!r.dayStatus&&<button type="button" title="Clear punch-out time" aria-label="Clear punch-out time" onClick={()=>clearPunchField(r,'punchOut')} style={{width:28,height:28,border:'1px solid #f2cbd1',borderRadius:8,background:'#fff1f3',color:'#c0445c',display:'grid',placeItems:'center',cursor:'pointer',padding:0}}><Trash2 size={14}/></button>}</div></td>
               <td style={{...cellStyle,minWidth:150}}><div style={{display:'flex',gap:5,alignItems:'center'}}><button type="button" title={r.dayStatus==='holiday'?'Remove holiday':'Mark holiday'} onClick={()=>toggleDayStatus(r,'holiday')} style={{border:'1px solid '+(r.dayStatus==='holiday'?'#8ed9bc':'#d9e2ef'),background:r.dayStatus==='holiday'?'#dff8ee':'#f7f8fc',color:'#16865c',borderRadius:8,padding:'5px 7px',fontSize:10,fontWeight:850,cursor:'pointer'}} >H</button><button type="button" title={r.dayStatus==='absent'?'Mark present':'Mark absent'} onClick={()=>toggleDayStatus(r,'absent')} style={{border:'1px solid '+(r.dayStatus==='absent'?'#f1a9b4':'#d9e2ef'),background:r.dayStatus==='absent'?'#ffe7eb':'#f7f8fc',color:'#c0445c',borderRadius:8,padding:'5px 7px',fontSize:10,fontWeight:850,cursor:'pointer'}} >A</button></div></td>
               <td style={cellStyle}>{f.lateIn?'Yes':'—'}</td><td style={cellStyle}>{f.earlyIn?'Yes':'—'}</td><td style={cellStyle}>{f.lateOut?'Yes':'—'}</td><td style={cellStyle}>{f.earlyOut?'Yes':'—'}</td>
             </tr>})}</tbody>
@@ -13702,6 +13724,7 @@ function SalaryManagementPage({ trainers = [], settings = {}, saveSalaryManageme
         <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',margin:'16px 0'}}><label className="professional-field">Cycle month<select style={inputStyle} value={monthView} onChange={e=>setMonthView(Number(e.target.value))}>{Array.from({length:12},(_,i)=><option key={i} value={i}>{new Date(2000,i,1).toLocaleString('en-IN',{month:'long'})}</option>)}</select></label><label className="professional-field">Year<select style={inputStyle} value={yearView} onChange={e=>setYearView(Number(e.target.value))}>{Array.from({length:18},(_,i)=>new Date().getFullYear()-i).map(y=><option key={y}>{y}</option>)}</select></label></div>
         {(()=>{const range=salaryCycleForMonth(yearView,monthView,config.cycleStartDay);const s=statsFor(overviewStaff,range.start,range.end);const score=performanceScore(s);return <><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(135px,1fr))',gap:10}}>{[['Days worked',s.daysWorked],['Leaves / absent',s.absent],['Late punch-ins',s.lateIn],['Early punch-ins',s.earlyIn],['Late punch-outs',s.lateOut],['Early punch-outs',s.earlyOut],['Salary till date',`₹${Math.round(s.earned).toLocaleString('en-IN')}`],['Per working day',`₹${s.perDay.toFixed(2)}`]].map(([label,value])=><div key={label} style={{padding:14,border:'1px solid #e7ebf1',borderRadius:13,background:'#fbfcff'}}><div style={{fontSize:11,color:'#778399'}}>{label}</div><strong style={{fontSize:20,display:'block',marginTop:5}}>{value}</strong></div>)}</div>
 
+          <div style={{marginTop:16,padding:14,border:'1px solid #e5eaf2',borderRadius:14,background:'#fbfcff'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}><strong>Salary increment history</strong><button className="btn btn-secondary" onClick={()=>setIncrementDraft({staff:overviewStaff,newSalary:String(overviewStaff.salary||0),effectiveDate:today,reason:''})}>＋ Add increment</button></div>{salaryHistory.filter(h=>h.staffId===overviewStaff.id).sort((a,b)=>String(b.effectiveDate).localeCompare(String(a.effectiveDate))).length?salaryHistory.filter(h=>h.staffId===overviewStaff.id).sort((a,b)=>String(b.effectiveDate).localeCompare(String(a.effectiveDate))).map(h=><div key={h.id} style={{display:'flex',justifyContent:'space-between',gap:8,padding:'9px 0',borderBottom:'1px solid #edf0f5',fontSize:12}}><span><b>{salaryFormatDate(h.effectiveDate)}</b><small style={{display:'block',color:'#8792a3'}}>{h.reason||'Salary revision'}</small></span><span style={{textAlign:'right'}}>₹{Number(h.oldSalary).toLocaleString('en-IN')} → <b>₹{Number(h.newSalary).toLocaleString('en-IN')}</b></span></div>):<p style={{fontSize:12,color:'#8994a5'}}>No salary increments recorded yet.</p>}</div>
           <div style={{display:'flex',gap:9,marginTop:16,flexWrap:'wrap'}}><button className="btn btn-primary" onClick={()=>openSalarySlip(overviewStaff,s)}>Generate salary slip</button><button className="btn btn-secondary" onClick={()=>{const staffForSlip=overviewStaff;setOverviewStaff(null);setPreviousSlipStaff(staffForSlip);setPreviousSlipMonth(new Date().getMonth());setPreviousSlipYear(new Date().getFullYear())}}>Generate previous salary slips</button><button className="btn btn-secondary" onClick={()=>{setOverviewStaff(null);openTimecard(overviewStaff)}}>View timecard</button></div></>})()}
       </div>
     </div></div>}
@@ -13751,7 +13774,6 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
     },
   });
   const [authForm, setAuthForm] = useState({
-    username: current.auth?.username || 'admin',
     currentPassword: '',
     newPassword: '',
     confirmPassword: '',
@@ -13809,16 +13831,14 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
         facilityImages: current.publicPage?.facilityImages && typeof current.publicPage.facilityImages === 'object' ? current.publicPage.facilityImages : {},
       },
     });
-    setAuthForm((form) => ({
-      ...form,
-      username: current.auth?.username || 'admin',
+    setAuthForm({
       currentPassword: '',
       newPassword: '',
       confirmPassword: '',
-    }));
+    });
     setAuthMessage('');
     setNoticeForm({ enabled: Boolean(current.notice?.enabled), dashboardEnabled: current.notice?.dashboardEnabled !== false, text: current.notice?.text || '', priority: current.notice?.priority || 'medium' });
-  }, [current.gymName, current.gymAddress, current.gymPhone, current.gymEmail, current.gstin, current.defaultGstRate, current.invoicePrefix, current.invoiceSeriesA, current.invoiceSeriesB, current.referralPointsPerReferral, current.memberIdFormat, current.gymLatitude, current.gymLongitude, current.publicPage, current.notice?.id, current.notice?.enabled, current.notice?.dashboardEnabled, current.notice?.text, current.notice?.priority, current.noticeHistory, current.auth?.username, current.auth?.passwordHash]);
+  }, [current.gymName, current.gymAddress, current.gymPhone, current.gymEmail, current.gstin, current.defaultGstRate, current.invoicePrefix, current.invoiceSeriesA, current.invoiceSeriesB, current.referralPointsPerReferral, current.memberIdFormat, current.gymLatitude, current.gymLongitude, current.publicPage, current.notice?.id, current.notice?.enabled, current.notice?.dashboardEnabled, current.notice?.text, current.notice?.priority, current.noticeHistory]);
 
   const useCurrentLocation = () => {
     if (!navigator.geolocation) { showActionFeedback('This browser does not support location detection.', 'error'); return setAuthMessage('This browser does not support location detection.'); }
@@ -14016,59 +14036,38 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
   };
 
   const saveAuthSettings = async () => {
-    const username = authForm.username.trim();
-
-    if (!username) {
-      setAuthMessage('Username cannot be empty.');
-      return;
-    }
-
     if (!authForm.currentPassword) {
-      setAuthMessage('Enter your current password to make changes.');
+      setAuthMessage('Enter your current account password.');
       return;
     }
-
-    const currentHash = current.auth?.passwordHash || await hashPassword('admin123');
-    const enteredCurrentHash = await hashPassword(authForm.currentPassword);
-
-    if (enteredCurrentHash !== currentHash) {
-      setAuthMessage('Current password is incorrect.');
-      return;
-    }
-
     if (!authForm.newPassword) {
       setAuthMessage('Enter a new password.');
       return;
     }
-
-    if (authForm.newPassword.length < 6) {
-      setAuthMessage('New password must be at least 6 characters.');
+    if (authForm.newPassword.length < 12) {
+      setAuthMessage('New password must be at least 12 characters.');
       return;
     }
-
+    if (authForm.newPassword.length > 128) {
+      setAuthMessage('New password cannot exceed 128 characters.');
+      return;
+    }
     if (authForm.newPassword !== authForm.confirmPassword) {
       setAuthMessage('New password and confirmation do not match.');
       return;
     }
-
-    const passwordHash = await hashPassword(authForm.newPassword);
-
-    setData((d) => ({
-      ...d,
-      settings: {
-        ...(d.settings || {}),
-        auth: { username, passwordHash },
-      },
-    }));
-
-    setAuthForm({
-      username,
-      currentPassword: '',
-      newPassword: '',
-      confirmPassword: '',
-    });
-    setAuthMessage('Login credentials updated successfully.');
-    showActionFeedback('Login credentials updated successfully.');
+    try {
+      const { error } = await backendClient.auth.updateUser({
+        currentPassword: authForm.currentPassword,
+        password: authForm.newPassword,
+      });
+      if (error) throw new Error(error.message || 'Unable to change password.');
+      setAuthForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setAuthMessage('Account password changed successfully. Other active sessions have been signed out.');
+      showActionFeedback('Account password updated successfully.');
+    } catch (error) {
+      setAuthMessage(error?.message || 'Unable to change account password.');
+    }
   };
 
 
@@ -14597,20 +14596,12 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
 <section className="card">
           <div className="card-header">
             <div>
-              <h3>Owner login</h3>
-              <p>Change the username and password required to open the app.</p>
+              <h3>Account security</h3>
+              <p>Change the password for your authenticated Preface Fitness account.</p>
             </div>
           </div>
 
           <div className="form-grid two">
-            <FormField label="Username">
-              <input
-                value={authForm.username}
-                onChange={(e) => setAuthForm((f) => ({ ...f, username: e.target.value }))}
-                autoComplete="username"
-              />
-            </FormField>
-
             <FormField label="Current password">
               <input
                 type="password"
@@ -14628,7 +14619,7 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
                 value={authForm.newPassword}
                 onChange={(e) => setAuthForm((f) => ({ ...f, newPassword: e.target.value }))}
                 autoComplete="new-password"
-                placeholder="Minimum 6 characters"
+                placeholder="Minimum 12 characters"
               />
             </FormField>
 
@@ -14660,9 +14651,6 @@ function SettingsPage({ exportBackup, importBackup, onExportExcel, onImportExcel
             <Save size={17} /> Save login credentials
           </button>
 
-          <div style={{ marginTop: '12px', fontSize: '12px', color: '#7b8794', lineHeight: 1.5 }}>
-            New installations start with <strong>admin</strong> / <strong>admin123</strong>. Change these from this section after signing in.
-          </div>
         </section>
           </div>
         )}
