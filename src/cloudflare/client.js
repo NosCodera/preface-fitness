@@ -3,7 +3,7 @@
  * This module is intentionally NOT wired into the app yet.
  * Cloudflare Worker API client.
  */
-const DEFAULT_TIMEOUT_MS = 15000;
+const DEFAULT_TIMEOUT_MS = 60000;
 
 export class CloudflareApiError extends Error {
   constructor(message, status = 0, payload = null) {
@@ -19,10 +19,29 @@ export function createCloudflareClient({ baseUrl, getToken, gymId, timeoutMs = D
   if (!root) throw new Error('Cloudflare API base URL is required.');
   if (typeof getToken !== 'function') throw new Error('getToken must be a function.');
 
+  
   async function request(path, { method = 'GET', body, headers = {}, signal } = {}) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // Get token before starting the API timeout.
     const token = await getToken();
+
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const abortFromCaller = () => controller.abort();
+
+    if (signal) {
+      if (signal.aborted) {
+        abortFromCaller();
+      } else {
+        signal.addEventListener('abort', abortFromCaller, { once: true });
+      }
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
     const merged = {
       accept: 'application/json',
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -30,27 +49,55 @@ export function createCloudflareClient({ baseUrl, getToken, gymId, timeoutMs = D
       ...(gymId ? { 'x-gym-id': String(gymId) } : {}),
       ...headers,
     };
+
     try {
       const response = await fetch(`${root}${path}`, {
         method,
         headers: merged,
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: signal || controller.signal,
+        signal: controller.signal,
       });
+
       const text = await response.text();
+
       let payload = null;
-      try { payload = text ? JSON.parse(text) : null; } catch { payload = { raw: text }; }
-      if (!response.ok) {
-        throw new CloudflareApiError(payload?.error || payload?.message || `API request failed (${response.status})`, response.status, payload);
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        payload = { raw: text };
       }
+
+      if (!response.ok) {
+        throw new CloudflareApiError(
+          payload?.error || payload?.message ||
+          `API request failed (${response.status})`,
+          response.status,
+          payload
+        );
+      }
+
       return payload;
+
     } catch (error) {
-      if (error?.name === 'AbortError') throw new CloudflareApiError('Request timed out. Please retry.', 408);
+      if (timedOut) {
+        throw new CloudflareApiError(
+          'Request timed out. Please retry.',
+          408
+        );
+      }
+
+      if (error?.name === 'AbortError') {
+        throw new CloudflareApiError('Request was cancelled.', 0);
+      }
+
       throw error;
+
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abortFromCaller);
     }
   }
+
 
   return {
     health: () => request('/health'),
